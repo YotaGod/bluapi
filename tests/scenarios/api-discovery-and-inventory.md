@@ -1,7 +1,7 @@
 # Scenario: End-to-End API Discovery, UI Cross-Check, Negative/Auth Testing & Honest Reporting
 
 ## Objective
-Verify that `bluapi` (`skills/bluapi/SKILL.md` v3.3.1) executes cleanly across its explicit modes (`discovery-only`, `crosscheck-only`, `generate-only`, `full-run`) on `tests/fixtures/express-sample` and produces order-independent repeatable API tests plus honest `PASS` / `FAIL` / `BLOCKED` reports.
+Verify that `bluapi` (`skills/bluapi/SKILL.md` v3.3.2) executes cleanly across its explicit modes (`discovery-only`, `crosscheck-only`, `generate-only`, `full-run`) on `tests/fixtures/express-sample` and produces order-independent repeatable API tests plus honest `PASS` / `FAIL` / `partial` / `BLOCKED` reports.
 
 ## Reproducible Local Run
 
@@ -28,7 +28,7 @@ node run-demo.mjs --simulate-blocked
 - Static scan of `frontend/apiClient.js` detects `UI-001` (`404`), `UI-002` (`400`), and `UI-003` (`401`) without launching a browser.
 
 ### 3. Order-Independent Negative, Auth & Ownership Execution (Stages 4–6)
-- `tests/api/notes.api.test.mjs` runs 18 order-independent tests (`T-001`..`T-018`) covering `400`, `401`, `403` IDOR, `GET /api/notes` ownership isolation (`T-018`), `POST /api/notes` `userId` binding (`T-008`), `404`, `409`, and UI mismatch shapes.
-- `full-run` writes `Finalized` `api-inventory.md` and `run test (1).md` (`Overall Status: PASS`, `Passed: 18`, `Failed: 0`).
+- `tests/api/notes.api.test.mjs` runs 20 order-independent tests (`T-001`..`T-020`) covering `400` (missing field, wrong type, malformed JSON), `401`, `403` IDOR, `GET /api/notes` ownership isolation (`T-018`), `POST /api/notes` `userId` binding (`T-008`), `404`, `409`, and UI mismatch shapes.
+- `full-run` writes `Finalized` `api-inventory.md` and `run test (1).md` (`Overall Status: PASS`, `Passed: 20`, `Failed: 0`).
 - `--simulate-fail` writes `FAIL` in both `api-inventory.md` (`EP-005`) and `run test (2).md` (`Overall Status: FAIL`).
 - `--simulate-blocked` writes `BLOCKED` in both `api-inventory.md` and `run test (3).md` (`Command Executed: Not executed`, `Endpoints Tested: 0 (0%)`).

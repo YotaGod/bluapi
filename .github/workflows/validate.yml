@@ -243,7 +243,7 @@ jobs:
           grep -qF "**Overall Status:** PASS" "$RPT"
           grep -qF "**Endpoints Tested:** 5 (100%)" "$RPT"
           grep -qF "**Fully Verified Endpoints (Contract Coverage):** 5 (100%)" "$RPT"
-          grep -qF "**Passed:** 18" "$RPT"
+          grep -qF "**Passed:** 20" "$RPT"
           grep -qF "**Failed:** 0" "$RPT"
           grep -F "| \`EP-003\` |" "$RPT" | grep -qF "200 isolation: PASS"
 
@@ -261,9 +261,38 @@ jobs:
           grep -qF "### T-014" "$RPT2"
           grep -qF "**Expected:**" "$RPT2"
           grep -qF "**Actual:**" "$RPT2"
-          grep -qF "Simulated failing copy" "$RPT2"
+          grep -qF "Simulated run:" "$RPT2"
           grep -F "| \`EP-005\` |" "$INV" | grep -qF "\`FAIL\`"
           ! grep -F "| \`EP-005\` |" "$INV" | grep -qF "\`PASS\`"
+
+      - name: Verify partial path (--simulate-partial) prevents PASS when unmapped/missing T-xxx
+        working-directory: tests/fixtures/express-sample
+        shell: bash
+        run: |
+          set -euo pipefail
+          node run-demo.mjs --simulate-partial
+          INV="blu-result/bluapi/api-inventory.md"
+          RPT3="blu-result/bluapi/reports/run test (3).md"
+          test -f "$RPT3"
+          grep -qF "**Overall Status:** partial" "$RPT3"
+          grep -qF "**Fully Verified Endpoints (Contract Coverage):** 4 (80%)" "$RPT3"
+          grep -qF "### Unmapped Test:" "$RPT3"
+          grep -F "| \`EP-004\` |" "$INV" | grep -qF "\`partial\`"
+
+      - name: Verify runner/reporter failure (--simulate-runner-failure) writes BLOCKED without crash
+        working-directory: tests/fixtures/express-sample
+        shell: bash
+        run: |
+          set -euo pipefail
+          node run-demo.mjs --simulate-runner-failure
+          INV="blu-result/bluapi/api-inventory.md"
+          RPT4="blu-result/bluapi/reports/run test (4).md"
+          test -f "$RPT4"
+          grep -qF "**Overall Status:** BLOCKED" "$RPT4"
+          grep -qF "**Stage:** Runner Failure" "$RPT4"
+          ! grep -qF "**Error Observed:** None" "$RPT4"
+          ! grep -qF "PASS" "$RPT4"
+          ! grep -qF "\`PASS\`" "$INV"
 
       - name: Verify BLOCKED path (--simulate-blocked) has no fake PASS claims
         working-directory: tests/fixtures/express-sample
@@ -272,11 +301,11 @@ jobs:
           set -euo pipefail
           node run-demo.mjs --simulate-blocked
           INV="blu-result/bluapi/api-inventory.md"
-          RPT3="blu-result/bluapi/reports/run test (3).md"
-          test -f "$RPT3"
-          grep -qF "**Overall Status:** BLOCKED" "$RPT3"
-          grep -qF "**Command Executed:** \`Not executed\`" "$RPT3"
-          grep -qF "**Cleaned Records:** Not executed" "$RPT3"
-          grep -qF "**Endpoints Tested:** 0 (0%)" "$RPT3"
-          ! grep -qF "PASS" "$RPT3"
+          RPT5="blu-result/bluapi/reports/run test (5).md"
+          test -f "$RPT5"
+          grep -qF "**Overall Status:** BLOCKED" "$RPT5"
+          grep -qF "**Command Executed:** \`Not executed\`" "$RPT5"
+          grep -qF "**Cleaned Records:** Not executed" "$RPT5"
+          grep -qF "**Endpoints Tested:** 0 (0%)" "$RPT5"
+          ! grep -qF "PASS" "$RPT5"
           ! grep -qF "\`PASS\`" "$INV"

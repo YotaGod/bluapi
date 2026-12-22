@@ -189,3 +189,22 @@ test('T-018 EP-003 GET /api/notes (User B) -> 200 excludes User A notes (ownersh
     assert.equal(del.status, 204);
   }
 });
+
+test('T-019 EP-004 POST /api/notes -> 400 Validation Error (wrong type for title)', async () => {
+  const userA = await setupUser('type');
+  const res = await api('POST', '/api/notes', userA.token, { title: 123 });
+  assert.equal(res.status, 400);
+});
+
+test('T-020 EP-004 POST /api/notes -> 400 Malformed JSON (implicit via Express)', async () => {
+  const userA = await setupUser('json');
+  const res = await fetch(`${BASE_URL}/api/notes`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${userA.token}`,
+    },
+    body: '{bad-json',
+  });
+  assert.equal(res.status, 400);
+});

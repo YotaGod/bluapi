@@ -5,6 +5,20 @@ All notable changes to `bluapi` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.3.2] - 2026-12-22
+
+### Changed
+- **Status Aggregation & Runner Failure Resilience (`run-demo.mjs`):**
+  - Computed `epStatuses` before `overallStatus` so `PASS` is emitted ONLY when `Fully Verified Endpoints` is `100%`, `0` skipped, and `0` unmapped tests (`partial` otherwise).
+  - Wrapped `spawnSync` and JSON reporter parsing with error/size/validity checks; runner or reporter failures write an honest `BLOCKED` report and inventory with `Stage: Runner Failure` and redacted `Error Observed`.
+  - Added `--simulate-partial` and `--simulate-runner-failure` paths, complete `Endpoint Contract Details` for `EP-003`..`EP-005`, and honest `Command Executed` formatting.
+- **Comprehensive Redaction (`redact.mjs`, `test-redaction.mjs`):**
+  - Expanded `redactSecrets()` to cover `Authorization: Basic`, `Bearer` with `@`, JSON keys (`apiKey`, `api_key`, `secret`, `token`, `access_token`, `refresh_token`, `password`), JSON headers (`authorization`, `cookie`, `set-cookie`, `x-api-key`), query/form secrets, and URL credentials (`https://user:pass@host`).
+  - Applied `redactSecrets()` to `Expected`, `Actual`, `blockerError`, and `Raw Runner Output`.
+- **Fixture Coverage & Validator (`notes.api.test.mjs`, `validate.py`, CI):**
+  - Added `T-019` (wrong type `title: 123` -> `400`) and `T-020` (malformed JSON -> `400`), bringing the fixture suite to 20 order-independent tests.
+  - Updated `api-test-patterns.md` (`20-case suite`), `validate.py` (`v3.3.2`), and CI tests for `partial` aggregation, missing/broken reporter, and structured field redaction.
+
 ## [3.3.1] - 2026-12-22
 
 ### Changed

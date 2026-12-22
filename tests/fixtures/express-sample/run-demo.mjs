@@ -15,6 +15,8 @@ if (!VALID_MODES.has(modeArg)) {
 
 const simulateBlocked = args.includes('--simulate-blocked');
 const simulateFail = args.includes('--simulate-fail');
+const simulatePartial = args.includes('--simulate-partial');
+const simulateRunnerFailure = args.includes('--simulate-runner-failure');
 
 const fixtureDir = path.resolve(import.meta.dirname);
 const bluResultDir = path.join(fixtureDir, 'blu-result', 'bluapi');
@@ -25,7 +27,7 @@ const ENDPOINTS = [
   { id: 'EP-001', method: 'POST', path: '/api/auth/register', auth: 'Public', ownership: 'None', codes: '`201`, `400`, `409`', testIds: ['T-001', 'T-002', 'T-003'], label: '`T-001..T-003`', source: '`src/routes/auth.js:5`' },
   { id: 'EP-002', method: 'POST', path: '/api/auth/login', auth: 'Public', ownership: 'None', codes: '`200`, `401`, `404` (`implicit via Express`)', testIds: ['T-004', 'T-005', 'T-017'], label: '`T-004..T-005`, `T-017`', source: '`src/routes/auth.js:18`' },
   { id: 'EP-003', method: 'GET', path: '/api/notes', auth: 'Bearer JWT', ownership: 'Filtered to `req.user.id`', codes: '`200`, `401`', testIds: ['T-006', 'T-007', 'T-018'], label: '`T-006..T-007`, `T-018`', source: '`src/routes/notes.js:9`' },
-  { id: 'EP-004', method: 'POST', path: '/api/notes', auth: 'Bearer JWT', ownership: 'Bound to `req.user.id`', codes: '`201`, `400`, `401`', testIds: ['T-008', 'T-009', 'T-010', 'T-011'], label: '`T-008..T-011`', source: '`src/routes/notes.js:14`' },
+  { id: 'EP-004', method: 'POST', path: '/api/notes', auth: 'Bearer JWT', ownership: 'Bound to `req.user.id`', codes: '`201`, `400`, `401`', testIds: ['T-008', 'T-009', 'T-010', 'T-011', 'T-019', 'T-020'], label: '`T-008..T-011`, `T-019..T-020`', source: '`src/routes/notes.js:14`' },
   { id: 'EP-005', method: 'DELETE', path: '/api/notes/:id', auth: 'Bearer JWT', ownership: 'Owner (`existing.userId === req.user.id`)', codes: '`204`, `401`, `403`, `404`', testIds: ['T-013', 'T-014', 'T-015', 'T-016'], label: '`T-013..T-016`', source: '`src/routes/notes.js:24`' },
 ];
 
@@ -54,6 +56,8 @@ const TEST_META = {
   'T-016': { endpoint: 'DELETE /api/notes/:id', source: 'src/routes/notes.js:33' },
   'T-017': { endpoint: 'PUT /api/auth/login', source: 'src/app.js:8' },
   'T-018': { endpoint: 'GET /api/notes', source: 'src/routes/notes.js:10' },
+  'T-019': { endpoint: 'POST /api/notes', source: 'src/routes/notes.js:16' },
+  'T-020': { endpoint: 'POST /api/notes', source: 'src/app.js:6' },
 };
 
 const CONTRACT_DETAILS = `## Endpoint Contract Details
@@ -62,34 +66,57 @@ const CONTRACT_DETAILS = `## Endpoint Contract Details
 - **Source:** \`src/app.js:8\` -> \`src/routes/auth.js:5\`
 - **Auth:** Public
 - **Authorization / Ownership:** None
-- **Request Contract:** Body \`email\` (required — \`src/routes/auth.js:7\`), \`password\` (required, \`length >= 8\` — \`src/routes/auth.js:7\`)
-- **Response Contract:** \`201\` \`{ id, email }\` (\`src/routes/auth.js:15\`), \`400\` \`{ error }\` (\`src/routes/auth.js:8\`), \`409\` \`{ error }\` (\`src/routes/auth.js:11\`)
+- **Request Contract:**
+  - Body: \`email\` (required — \`src/routes/auth.js:7\`), \`password\` (required, \`length >= 8\` — \`src/routes/auth.js:7\`)
+- **Response Contract:**
+  - \`201\`: \`{ id, email }\` (\`src/routes/auth.js:15\`)
+  - \`400\`: \`{ error }\` (\`src/routes/auth.js:8\`)
+  - \`409\`: \`{ error }\` (\`src/routes/auth.js:11\`)
 
 ### \`EP-002\` — \`POST /api/auth/login\`
 - **Source:** \`src/app.js:8\` -> \`src/routes/auth.js:18\`
 - **Auth:** Public
 - **Authorization / Ownership:** None
-- **Request Contract:** Body \`email\` (\`src/routes/auth.js:20\`), \`password\` (\`src/routes/auth.js:21\`)
-- **Response Contract:** \`200\` \`{ token }\` (\`src/routes/auth.js:24\`), \`401\` \`{ error }\` (\`src/routes/auth.js:22\`)
+- **Request Contract:**
+  - Body: \`email\` (required — \`src/routes/auth.js:20\`), \`password\` (required — \`src/routes/auth.js:21\`)
+- **Response Contract:**
+  - \`200\`: \`{ token }\` (\`src/routes/auth.js:24\`)
+  - \`401\`: \`{ error }\` (\`src/routes/auth.js:22\`)
 
 ### \`EP-003\` — \`GET /api/notes\`
 - **Source:** \`src/app.js:9\` -> \`src/routes/notes.js:9\`
 - **Auth:** \`Bearer\` token via \`requireAuth\` (\`src/routes/notes.js:7\`, \`src/middleware/auth.js:1\`)
-- **Authorization / Ownership:** Filters \`n.userId === req.user.id\` (\`src/routes/notes.js:10\`)
-- **Response Contract:** \`200\` \`{ items }\` (\`src/routes/notes.js:11\`), \`401\` \`{ error }\` (\`src/middleware/auth.js:4\`)
+- **Authorization / Ownership:** Returns only notes where \`n.userId === req.user.id\` (\`src/routes/notes.js:10\`)
+- **Request Contract:**
+  - Headers: \`Authorization: Bearer <token>\` (\`src/middleware/auth.js:2-3\`)
+- **Response Contract:**
+  - \`200\`: \`{ items }\` (\`src/routes/notes.js:11\`)
+  - \`401\`: \`{ error }\` (\`src/middleware/auth.js:4\`, \`src/middleware/auth.js:8\`)
 
 ### \`EP-004\` — \`POST /api/notes\`
 - **Source:** \`src/app.js:9\` -> \`src/routes/notes.js:14\`
-- **Auth:** \`Bearer\` token via \`requireAuth\` (\`src/routes/notes.js:7\`)
+- **Auth:** \`Bearer\` token via \`requireAuth\` (\`src/routes/notes.js:7\`, \`src/middleware/auth.js:1\`)
 - **Authorization / Ownership:** Sets \`userId: req.user.id\` (\`src/routes/notes.js:19\`)
-- **Request Contract:** Body \`title\` (\`string\`, required — \`src/routes/notes.js:16\`)
-- **Response Contract:** \`201\` \`{ id, title, userId }\` (\`src/routes/notes.js:21\`), \`400\` (\`src/routes/notes.js:17\`), \`401\` (\`src/middleware/auth.js:4\`)
+- **Request Contract:**
+  - Headers: \`Authorization: Bearer <token>\` (\`src/middleware/auth.js:2-3\`)
+  - Body: \`title\` (\`string\`, required — \`src/routes/notes.js:16\`)
+- **Response Contract:**
+  - \`201\`: \`{ id, title, userId }\` (\`src/routes/notes.js:21\`)
+  - \`400\`: \`{ error }\` (\`src/routes/notes.js:17\`)
+  - \`401\`: \`{ error }\` (\`src/middleware/auth.js:4\`, \`src/middleware/auth.js:8\`)
 
 ### \`EP-005\` — \`DELETE /api/notes/:id\`
 - **Source:** \`src/app.js:9\` -> \`src/routes/notes.js:24\`
-- **Auth:** \`Bearer\` token via \`requireAuth\` (\`src/routes/notes.js:7\`)
-- **Authorization / Ownership:** Owner only (\`existing.userId !== req.user.id\` -> \`403\`, \`src/routes/notes.js:29-31\`)
-- **Response Contract:** \`204\` (\`src/routes/notes.js:33\`), \`401\` (\`src/middleware/auth.js:4\`), \`403\` (\`src/routes/notes.js:30\`), \`404\` (\`src/routes/notes.js:27\`)`;
+- **Auth:** \`Bearer\` token via \`requireAuth\` (\`src/routes/notes.js:7\`, \`src/middleware/auth.js:1\`)
+- **Authorization / Ownership:** Owner only (\`existing.userId !== req.user.id\` returns \`403\` — \`src/routes/notes.js:29-31\`)
+- **Request Contract:**
+  - Path Params: \`id\` (\`string\`, required — \`src/routes/notes.js:24\`)
+  - Headers: \`Authorization: Bearer <token>\` (\`src/middleware/auth.js:2-3\`)
+- **Response Contract:**
+  - \`204\`: Empty body (\`src/routes/notes.js:33\`)
+  - \`401\`: \`{ error }\` (\`src/middleware/auth.js:4\`, \`src/middleware/auth.js:8\`)
+  - \`403\`: \`{ error }\` (\`src/routes/notes.js:30\`)
+  - \`404\`: \`{ error }\` (\`src/routes/notes.js:27\`)`;
 
 function formatTimestamp(d = new Date()) {
   return d.toISOString().replace('T', ' ').slice(0, 19) + ' UTC';
@@ -187,7 +214,7 @@ async function waitForServer(url, timeoutMs = 15000) {
 
 const port = await getFreePort();
 const baseUrl = `http://127.0.0.1:${port}`;
-let overallStatus = 'BLOCKED';
+let runnerFailed = false;
 let commandExecuted = 'Not executed';
 let scriptLocation = '`tests/api/notes.api.test.mjs`';
 let testOutput = '';
@@ -199,9 +226,11 @@ let passed = 0;
 let failed = 0;
 let skipped = 0;
 const testResults = new Map();
+const unmappedTests = [];
 const failureEntries = [];
 
 if (simulateBlocked) {
+  runnerFailed = true;
   blockerStage = 'Server Startup';
   blockerError = 'Simulated startup failure: entrypoint unreachable (--simulate-blocked)';
   testOutput = blockerError;
@@ -217,13 +246,14 @@ if (simulateBlocked) {
 
   let tempDir = '';
   let testTarget = 'tests/api/notes.api.test.mjs';
+  let reporterModule = './json-reporter.mjs';
 
   try {
     const ready = await waitForServer(baseUrl);
     if (!ready) {
-      overallStatus = 'BLOCKED';
+      runnerFailed = true;
       blockerStage = 'Health-Check Timeout';
-      blockerError = `Server failed health-check within 15s.\n${serverLogs}`;
+      blockerError = redactSecrets(`Server failed health-check within 15s.\n${serverLogs}`);
       testOutput = blockerError;
     } else {
       tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bluapi-run-'));
@@ -236,67 +266,105 @@ if (simulateBlocked) {
         fs.writeFileSync(failFile, broken, 'utf-8');
         testTarget = failFile;
         scriptLocation = `Simulated failing copy of \`tests/api/notes.api.test.mjs\` (\`${failFile}\`)`;
+      } else if (simulatePartial) {
+        const orig = fs.readFileSync(path.join(fixtureDir, testTarget), 'utf-8');
+        const partialSrc = orig.replace("test('T-020 EP-004 POST /api/notes -> 400 Malformed JSON (implicit via Express)'", "test('unmapped_malformed_json_check'");
+        const partialFile = path.join(tempDir, 'notes.partial.test.mjs');
+        fs.writeFileSync(partialFile, partialSrc, 'utf-8');
+        testTarget = partialFile;
+        scriptLocation = `Simulated partial copy of \`tests/api/notes.api.test.mjs\` (\`${partialFile}\`)`;
       }
 
-      const displayCmd = `node --test --test-reporter=spec ${simulateFail ? path.basename(testTarget) : testTarget}`;
-      commandExecuted = `\`${displayCmd}\``;
+      if (simulateRunnerFailure) {
+        reporterModule = './missing-reporter-does-not-exist.mjs';
+      }
 
-      const res = spawnSync(
-        process.execPath,
-        [
-          '--test',
-          '--test-reporter=spec',
-          '--test-reporter-destination=stdout',
-          '--test-reporter=./json-reporter.mjs',
-          `--test-reporter-destination=${jsonOutPath}`,
-          testTarget,
-        ],
-        {
-          cwd: fixtureDir,
-          env: { ...process.env, API_BASE_URL: baseUrl },
-          encoding: 'utf-8',
-        }
-      );
+      const rawCmd = `node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=${reporterModule} --test-reporter-destination=${jsonOutPath} ${testTarget}`;
+      commandExecuted = (simulateFail || simulatePartial) ? `Simulated run: \`${rawCmd}\`` : `\`${rawCmd}\``;
 
-      testOutput = redactSecrets(`${res.stdout || ''}\n${res.stderr || ''}`.trim());
+      let res;
+      try {
+        res = spawnSync(
+          process.execPath,
+          [
+            '--test',
+            '--test-reporter=spec',
+            '--test-reporter-destination=stdout',
+            `--test-reporter=${reporterModule}`,
+            `--test-reporter-destination=${jsonOutPath}`,
+            testTarget,
+          ],
+          {
+            cwd: fixtureDir,
+            env: { ...process.env, API_BASE_URL: baseUrl },
+            encoding: 'utf-8',
+          }
+        );
+      } catch (spawnErr) {
+        runnerFailed = true;
+        blockerStage = 'Runner Failure';
+        blockerError = redactSecrets(spawnErr.message || String(spawnErr));
+      }
 
-      if (fs.existsSync(jsonOutPath)) {
-        const parsed = JSON.parse(fs.readFileSync(jsonOutPath, 'utf-8'));
-        for (const item of parsed.results || []) {
-          const idMatch = item.name.match(/^(T-\d{3})\b/);
-          const tid = idMatch ? idMatch[1] : item.name;
-          testResults.set(tid, item.status);
-          if (item.status === 'PASS') passed += 1;
-          else if (item.status === 'SKIP') skipped += 1;
-          else if (item.status === 'FAIL') {
-            failed += 1;
-            const meta = TEST_META[tid] || { endpoint: 'Unknown', source: 'Unknown' };
-            failureEntries.push({
-              tid,
-              endpoint: meta.endpoint,
-              expected: item.expected ?? 'See error message',
-              actual: item.actual ?? 'See error message',
-              source: meta.source,
-              message: redactSecrets(item.message || 'Test failed'),
-            });
+      if (res) {
+        testOutput = redactSecrets(`${res.stdout || ''}\n${res.stderr || ''}`.trim());
+        if (res.error) {
+          runnerFailed = true;
+          blockerStage = 'Runner Missing';
+          blockerError = redactSecrets(res.error.message || String(res.error));
+        } else if (!fs.existsSync(jsonOutPath) || fs.statSync(jsonOutPath).size === 0) {
+          runnerFailed = true;
+          blockerStage = 'Runner Failure';
+          blockerError = redactSecrets(testOutput || `Reporter output missing or empty (exit code ${res.status})`);
+        } else {
+          try {
+            const parsed = JSON.parse(fs.readFileSync(jsonOutPath, 'utf-8'));
+            if (!Array.isArray(parsed.results)) throw new Error('Invalid reporter JSON: missing results array');
+            for (const item of parsed.results) {
+              const idMatch = item.name.match(/^(T-\d{3})\b/);
+              const tid = idMatch ? idMatch[1] : null;
+              if (!tid || !TEST_META[tid]) {
+                unmappedTests.push({ name: item.name, status: item.status });
+                if (item.status === 'FAIL') failed += 1;
+                else if (item.status === 'SKIP') skipped += 1;
+                else passed += 1;
+                continue;
+              }
+              testResults.set(tid, item.status);
+              if (item.status === 'PASS') passed += 1;
+              else if (item.status === 'SKIP') skipped += 1;
+              else if (item.status === 'FAIL') {
+                failed += 1;
+                const meta = TEST_META[tid];
+                failureEntries.push({
+                  tid,
+                  endpoint: meta.endpoint,
+                  expected: redactSecrets(item.expected ?? 'See error message'),
+                  actual: redactSecrets(item.actual ?? 'See error message'),
+                  source: meta.source,
+                  message: redactSecrets(item.message || 'Test failed'),
+                });
+              }
+            }
+          } catch (jsonErr) {
+            runnerFailed = true;
+            blockerStage = 'Runner Failure';
+            blockerError = redactSecrets(`Failed to parse reporter JSON: ${jsonErr.message}\n${testOutput}`);
           }
         }
       }
 
-      const cleanupIds = ['T-006', 'T-008', 'T-013', 'T-014', 'T-016', 'T-018'];
-      const cleanupFailed = cleanupIds.filter((id) => testResults.get(id) !== 'PASS');
-      if (cleanupFailed.length === 0) {
-        cleanedRecords = 'Verified HTTP 204 cleanup on all note-creating tests (`T-006`, `T-008`, `T-013`, `T-014`, `T-016`, `T-018`).';
-        uncleanedRecords = 'None';
-      } else {
-        cleanedRecords = `Partial cleanup (${cleanupIds.length - cleanupFailed.length}/${cleanupIds.length} cleanup-bearing tests passed).`;
-        uncleanedRecords = `Check cleanup for: ${cleanupFailed.join(', ')} (in-memory store terminated with server).`;
+      if (!runnerFailed) {
+        const cleanupIds = ['T-006', 'T-008', 'T-013', 'T-014', 'T-016', 'T-018'];
+        const cleanupFailed = cleanupIds.filter((id) => testResults.get(id) !== 'PASS');
+        if (cleanupFailed.length === 0) {
+          cleanedRecords = 'Verified HTTP 204 cleanup on all note-creating tests (`T-006`, `T-008`, `T-013`, `T-014`, `T-016`, `T-018`).';
+          uncleanedRecords = 'None';
+        } else {
+          cleanedRecords = `Partial cleanup (${cleanupIds.length - cleanupFailed.length}/${cleanupIds.length} cleanup-bearing tests passed).`;
+          uncleanedRecords = `Check cleanup for: ${cleanupFailed.join(', ')} (in-memory store terminated with server).`;
+        }
       }
-
-      if (passed + failed === 0) overallStatus = 'BLOCKED';
-      else if (failed > 0 || res.status !== 0) overallStatus = 'FAIL';
-      else if (skipped > 0) overallStatus = 'partial';
-      else overallStatus = 'PASS';
     }
   } finally {
     serverProc.kill('SIGTERM');
@@ -304,11 +372,12 @@ if (simulateBlocked) {
   }
 }
 
+// Compute epStatuses FIRST, then derive overallStatus
 const epStatuses = {};
 let endpointsTested = 0;
 let fullyVerified = 0;
 for (const ep of ENDPOINTS) {
-  if (overallStatus === 'BLOCKED') {
+  if (runnerFailed || (passed + failed + skipped === 0)) {
     epStatuses[ep.id] = 'BLOCKED';
     continue;
   }
@@ -324,6 +393,18 @@ for (const ep of ENDPOINTS) {
       fullyVerified += 1;
     }
   }
+}
+
+const epVals = Object.values(epStatuses);
+let overallStatus;
+if (runnerFailed || (passed + failed === 0 && skipped === 0)) {
+  overallStatus = 'BLOCKED';
+} else if (failed > 0 || epVals.includes('FAIL')) {
+  overallStatus = 'FAIL';
+} else if (epVals.includes('partial') || epVals.includes('unverified') || skipped > 0 || unmappedTests.length > 0 || fullyVerified < ENDPOINTS.length) {
+  overallStatus = 'partial';
+} else {
+  overallStatus = 'PASS';
 }
 
 writeInventory({ mode: 'full-run', invStatus: 'Finalized', includeCrosscheck: true, includeTestIds: true, epStatuses });
@@ -343,7 +424,7 @@ const matrixRows = [
   `| \`EP-001\` | \`POST\` | \`/api/auth/register\` | Public | ${resFor('T-001')} | ${resFor('T-002')} | N/A | N/A | N/A | \`409: ${resFor('T-003')}\` | \`${epStatuses['EP-001']}\` | \`T-001..T-003\` |`,
   `| \`EP-002\` | \`POST\` | \`/api/auth/login\` | Public | ${resFor('T-004')} | N/A | ${resFor('T-005')} | N/A | N/A | \`404: ${resFor('T-017')}\` | \`${epStatuses['EP-002']}\` | \`T-004..T-005\`, \`T-017\` |`,
   `| \`EP-003\` | \`GET\` | \`/api/notes\` | Bearer | ${resFor('T-006')} | N/A | ${resFor('T-007')} | N/A | N/A | \`200 isolation: ${resFor('T-018')}\` | \`${epStatuses['EP-003']}\` | \`T-006..T-007\`, \`T-018\` |`,
-  `| \`EP-004\` | \`POST\` | \`/api/notes\` | Bearer | ${resFor('T-008')} | ${resFor('T-009')}/${resFor('T-010')} | ${resFor('T-011')} | N/A | N/A | — | \`${epStatuses['EP-004']}\` | \`T-008..T-011\` |`,
+  `| \`EP-004\` | \`POST\` | \`/api/notes\` | Bearer | ${resFor('T-008')} | ${resFor('T-009')}/${resFor('T-010')}/${resFor('T-019')}/${resFor('T-020')} | ${resFor('T-011')} | N/A | N/A | — | \`${epStatuses['EP-004']}\` | \`T-008..T-011\`, \`T-019..T-020\` |`,
   `| \`EP-005\` | \`DELETE\` | \`/api/notes/:id\` | Bearer | ${resFor('T-016')} | N/A | ${resFor('T-013')} | ${resFor('T-014')} | ${resFor('T-015')} | — | \`${epStatuses['EP-005']}\` | \`T-013..T-016\` |`,
 ].join('\n');
 
@@ -353,19 +434,23 @@ const uiRows = UI_MISMATCHES.map((u) => {
   return `| \`${u.id}\` | \`${u.testId}\` | ${u.callSite} | \`${u.risk}\` | ${outcome} |`;
 }).join('\n');
 
-const failureDetails = failureEntries.length === 0
-  ? '- None'
-  : failureEntries.map((f) => [
-      `### ${f.tid}`,
-      `- **Endpoint:** \`${f.endpoint}\``,
-      `- **Expected:** ${f.expected}`,
-      `- **Actual:** ${f.actual}`,
-      `- **Source Reference:** \`${f.source}\``,
-      `- **Raw Output (Redacted):**`,
-      '```text',
-      f.message,
-      '```',
-    ].join('\n')).join('\n\n');
+const detailParts = failureEntries.map((f) => [
+  `### ${f.tid}`,
+  `- **Endpoint:** \`${f.endpoint}\``,
+  `- **Expected:** ${f.expected}`,
+  `- **Actual:** ${f.actual}`,
+  `- **Source Reference:** \`${f.source}\``,
+  `- **Raw Output (Redacted):**`,
+  '```text',
+  f.message,
+  '```',
+].join('\n'));
+
+for (const u of unmappedTests) {
+  detailParts.push(`### Unmapped Test: \`${u.name}\`\n- **Status:** ${u.status} (not mapped to any \`T-xxx\` / \`EP-xxx\`; prevents \`PASS\`)`);
+}
+
+const failureDetails = detailParts.length === 0 ? '- None' : detailParts.join('\n\n');
 
 const report = `# bluapi Test Run Report — Run #${runNum}
 
@@ -415,7 +500,7 @@ ${failureDetails}
 
 ## Server / Environment Blockers (When Status is BLOCKED)
 - **Stage:** ${blockerStage}
-- **Error Observed:** ${blockerError}
+- **Error Observed:** ${redactSecrets(blockerError)}
 
 ## Raw Runner Output (Redacted)
 \`\`\`text
@@ -425,4 +510,4 @@ ${redactSecrets(testOutput)}
 
 fs.writeFileSync(reportPath, report, 'utf-8');
 console.log(`Wrote report: ${reportPath} (Status: ${overallStatus}, Passed: ${passed}, Failed: ${failed})`);
-if (!simulateBlocked && !simulateFail && overallStatus !== 'PASS') process.exit(1);
+if (!simulateBlocked && !simulateFail && !simulatePartial && !simulateRunnerFailure && overallStatus !== 'PASS') process.exit(1);
