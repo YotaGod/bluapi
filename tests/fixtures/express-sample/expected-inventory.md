@@ -23,10 +23,10 @@
 
 | ID | Method | Full Path | Auth | Ownership / Role | Status Codes | Test IDs | Test Status | Source |
 |---|---|---|---|---|---|---|---|---|
-| `EP-001` | `POST` | `/api/auth/register` | Public | None | `201`, `400`, `409` | `T-001..T-003` | `PASS` | `src/routes/auth.js:5` |
+| `EP-001` | `POST` | `/api/auth/register` | Public | None | `201`, `400`, `409` | `T-001..T-003`, `T-021..T-023` | `PASS` | `src/routes/auth.js:5` |
 | `EP-002` | `POST` | `/api/auth/login` | Public | None | `200`, `401`, `404` (`implicit via Express`) | `T-004..T-005`, `T-017` | `PASS` | `src/routes/auth.js:18` |
 | `EP-003` | `GET` | `/api/notes` | Bearer JWT | Filtered to `req.user.id` | `200`, `401` | `T-006..T-007`, `T-018` | `PASS` | `src/routes/notes.js:9` |
-| `EP-004` | `POST` | `/api/notes` | Bearer JWT | Bound to `req.user.id` | `201`, `400`, `401` | `T-008..T-011`, `T-019..T-020` | `PASS` | `src/routes/notes.js:14` |
+| `EP-004` | `POST` | `/api/notes` | Bearer JWT | Bound to `req.user.id` | `201`, `400`, `401` | `T-008..T-011`, `T-019..T-020`, `T-024` | `PASS` | `src/routes/notes.js:14` |
 | `EP-005` | `DELETE` | `/api/notes/:id` | Bearer JWT | Owner (`existing.userId === req.user.id`) | `204`, `401`, `403`, `404` | `T-013..T-016` | `PASS` | `src/routes/notes.js:24` |
 
 ## Frontend API Call Cross-Check (UI Blind Spots)

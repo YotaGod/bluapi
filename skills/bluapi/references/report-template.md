@@ -9,13 +9,15 @@ blu-result/bluapi/reports/run test (X).md
 **Numbering, Coverage & Aggregation Rules:**
 1. Inspect `blu-result/bluapi/reports/` for existing `run test (<N>).md` files and write `run test (<N + 1>).md` (starting at `1`).
 2. **Coverage Metrics:**
-   - **Endpoints Tested (%):** `(endpoints with >= 1 executed test case / total endpoints in scope) * 100`.
+   - **Executed Tests:** `PASS` + `FAIL` only (`SKIP` is not counted as executed).
+   - **Endpoints Tested (%):** `(endpoints with >= 1 executed PASS/FAIL test / total endpoints in scope) * 100`.
    - **Fully Verified Endpoints (%):** `(endpoints with Test Status == PASS / total endpoints in scope) * 100`.
+   - **UI Mismatch Verification:** `(UI-xxx mapped tests with PASS / total UI-xxx mismatches)`.
 3. **Overall Status Aggregation:**
-   - `0` tests executed or server/runner startup failure -> `BLOCKED`
+   - `0` executed tests (even when `SKIP > 0`) or server/runner/reporter failure -> `BLOCKED`
    - Any executed test case failed -> `FAIL`
-   - `0` failures, but >= 1 applicable test case skipped OR >= 1 endpoint is `partial` -> `partial`
-   - All applicable test cases executed and passed (`0` failed, `0` skipped, `0` `partial` endpoints) -> `PASS`
+   - `0` failures, but >= 1 `SKIP`, missing required `EP-xxx`/`UI-xxx` test ID, unmapped test, or `partial` endpoint -> `partial`
+   - All endpoints `PASS`, all `UI-xxx` mapped tests `PASS`, `0` failed, `0` skipped, `0` unmapped -> `PASS`
 4. **GraphQL Error Code Mapping (on HTTP `200`):**
    - `UNAUTHENTICATED` -> `401`
    - `FORBIDDEN` -> `403`
@@ -24,7 +26,7 @@ blu-result/bluapi/reports/run test (X).md
    - `CONFLICT` -> `409`
    - `TOO_MANY_REQUESTS` -> `429`
    - `INTERNAL_SERVER_ERROR` -> `500`
-5. **Redaction Rule:** Replace tokens, passwords, API keys, and cookies with `***REDACTED***` in all sections including `Raw Runner Output (Redacted)`.
+5. **Redaction & Safe Rendering Rule:** Replace secrets with `***REDACTED***` in all dynamic fields (`Expected`, `Actual`, `message`, `blockerError`, unmapped test names, `Raw Runner Output (Redacted)`), and render dynamic values inside length-safe fenced code blocks to prevent Markdown injection.
 
 ---
 
@@ -49,6 +51,7 @@ blu-result/bluapi/reports/run test (X).md
 - **Total Endpoints in Scope:** <count>
 - **Endpoints Tested:** <count> (<percentage>%)
 - **Fully Verified Endpoints (Contract Coverage):** <count> (<percentage>%)
+- **UI Mismatch Verification:** <verified>/<total> (<percentage>%)
 - **UI Blind-Spot Mismatches Detected:** <count>
 - **Total Test Cases Executed:** <count>
 - **Passed:** <count>
@@ -77,7 +80,7 @@ blu-result/bluapi/reports/run test (X).md
 - **Uncleaned Records (if any):** <list or "None">
 
 ## Server / Environment Blockers (When Status is BLOCKED)
-- **Stage:** <None | Server Startup | Health-Check Timeout | Port In Use | Runner Missing>
+- **Stage:** <None | Server Startup | Health-Check Timeout | Port In Use | Runner Missing | Runner Failure | No Tests Collected>
 - **Error Observed:** <None or exact redacted stderr / server log>
 
 ## Raw Runner Output (Redacted)

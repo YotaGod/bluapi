@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Static QA validation for bluapi v3.3.2 (frontmatter, references, templates, installers, modes, and fixtures)."""
+"""Static QA validation for bluapi v3.3.3 (frontmatter, references, templates, installers, modes, and fixtures)."""
 
 from pathlib import Path
 import re
@@ -93,7 +93,7 @@ def validate_skill_and_references() -> list[str]:
             errors.append(f"api-inventory-template.md missing required section/metric: {req_sec}")
 
     rep_tpl = (SKILL_DIR / "references" / "report-template.md").read_text(encoding="utf-8")
-    for req_sec in ("## Metadata", "## Endpoint & UI Cross-Check Summary", "## Per-Endpoint Results Matrix", "## Failure & Error Details", "## Raw Runner Output (Redacted)", "Fully Verified Endpoints"):
+    for req_sec in ("## Metadata", "## Endpoint & UI Cross-Check Summary", "## Per-Endpoint Results Matrix", "## Failure & Error Details", "## Raw Runner Output (Redacted)", "Fully Verified Endpoints", "UI Mismatch Verification", "No Tests Collected", "Runner Failure"):
         if req_sec not in rep_tpl:
             errors.append(f"report-template.md missing required section/metric: {req_sec}")
 
@@ -173,10 +173,16 @@ def validate_fixture_inventory() -> list[str]:
 
     text = inv.read_text(encoding="utf-8")
     test_text = test_file.read_text(encoding="utf-8")
-    actual_test_count = len(re.findall(r"^test\('T-\d{3}\b", test_text, re.MULTILINE))
+    actual_ids = re.findall(r"^test\('(T-\d{3})\b", test_text, re.MULTILINE)
+    if len(actual_ids) != len(set(actual_ids)):
+        errors.append("Duplicate T-xxx IDs found in notes.api.test.mjs")
+    actual_test_count = len(actual_ids)
     scenario_text = SCENARIO_MD.read_text(encoding="utf-8")
     if f"{actual_test_count} " not in scenario_text and f"{actual_test_count} order-independent" not in scenario_text:
         errors.append(f"Scenario test count does not match actual fixture test count ({actual_test_count})")
+    patterns_text = (SKILL_DIR / "references" / "api-test-patterns.md").read_text(encoding="utf-8")
+    if f"{actual_test_count}-case suite" not in patterns_text:
+        errors.append(f"api-test-patterns.md missing '{actual_test_count}-case suite' reference")
 
     for req_col in ("Test IDs", "Test Status", "Mapped Test ID", "Severity", "Confidence", "## Runtime Context"):
         if req_col not in text:
@@ -219,8 +225,9 @@ def validate_fixture_inventory() -> list[str]:
     ep3_match = re.search(r"\| \\`EP-003\\` \|[^\n]+", demo_text)
     if not ep3_match or "200 isolation:" not in ep3_match.group(0):
         errors.append("run-demo.mjs EP-003 matrix row must place T-018 in Other as '200 isolation', not 403")
-    if "fullyVerified < ENDPOINTS.length" not in demo_text or "unmappedTests.length > 0" not in demo_text:
-        errors.append("run-demo.mjs must enforce partial status when fullyVerified < 100% or unmapped tests exist")
+    for req_token in ("fullyVerified < ENDPOINTS.length", "unmappedTests.length > 0", "requiredTestIds", "No Tests Collected", "safeFence", "safeInline"):
+        if req_token not in demo_text:
+            errors.append(f"run-demo.mjs missing required v3.3.3 invariant: {req_token}")
     for ep in ("EP-003", "EP-004", "EP-005"):
         if f"### \\`{ep}\\`" not in demo_text or "Request Contract:" not in demo_text.split(f"### \\`{ep}\\`")[1].split("### \\`")[0]:
             errors.append(f"run-demo.mjs CONTRACT_DETAILS missing Request Contract for {ep}")

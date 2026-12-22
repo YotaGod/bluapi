@@ -208,3 +208,32 @@ test('T-020 EP-004 POST /api/notes -> 400 Malformed JSON (implicit via Express)'
   });
   assert.equal(res.status, 400);
 });
+
+test('T-021 EP-001 POST /api/auth/register -> 400 Empty Body', async () => {
+  const res = await api('POST', '/api/auth/register', null, {});
+  assert.equal(res.status, 400);
+});
+
+test('T-022 EP-001 POST /api/auth/register -> 400 Missing Email', async () => {
+  const res = await api('POST', '/api/auth/register', null, { password: 'StrongPassword123!' });
+  assert.equal(res.status, 400);
+});
+
+test('T-023 EP-001 POST /api/auth/register -> 400 Missing Password', async () => {
+  const id = crypto.randomUUID().slice(0, 8);
+  const res = await api('POST', '/api/auth/register', null, { email: `nopw_${id}@example.com` });
+  assert.equal(res.status, 400);
+});
+
+test('T-024 EP-004 POST /api/notes -> 400 Wrong Content-Type (text/plain)', async () => {
+  const userA = await setupUser('ct');
+  const res = await fetch(`${BASE_URL}/api/notes`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'text/plain',
+      Authorization: `Bearer ${userA.token}`,
+    },
+    body: 'title=plain',
+  });
+  assert.equal(res.status, 400);
+});

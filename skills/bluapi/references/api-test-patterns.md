@@ -131,7 +131,7 @@ const HAS_500_PATH = process.env.BLUAPI_HAS_500_PATH === '1';
 
 ## 4. Node Built-In Runner (`node --test`), Vitest & Jest + `supertest`
 
-- **Node Built-In (`node --test` — Minimal Fragment):** Zero external test dependencies; see `tests/fixtures/express-sample/tests/api/notes.api.test.mjs` for a complete 20-case suite:
+- **Node Built-In (`node --test` — Minimal Fragment):** Zero external test dependencies; see `tests/fixtures/express-sample/tests/api/notes.api.test.mjs` for a complete 24-case suite:
 
 ```js
 import test from 'node:test';

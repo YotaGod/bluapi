@@ -2,26 +2,33 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { redactSecrets } from './redact.mjs';
 
-test('redactSecrets redacts Bearer (@), Basic, URL creds, query/form, JSON keys/headers, and structured fields', () => {
-  const fields = {
-    expected: 'Bearer user_a@example.com and https://alice:s3cr3t@api.local/v1?api_key=qk_999&token=qt_888',
-    actual: '{"authorization":"Basic dXNlcjpwYXNz","cookie":"sid=c1","set-cookie":"sid=c2","x-api-key":"xk_1","apiKey":"ak_2","secret":"sec_3","access_token":"at_4","refresh_token":"rt_5","password":"pw_6"}',
-    blockerError: 'Authorization: Basic dXNlcjpwYXNz\nCookie: s=123\nSet-Cookie: s=456\ntoken=form_tok&password=form_pw',
-    rawOutput: 'x-api-key: hdr_key\nGET /cb?access_token=q_at_7&password=q_pw_8\n{"token":"a_123@example.com"}',
-  };
+test('redactSecrets redacts headers, nested/escaped JSON, non-string JSON, query/form, and URL creds with @', () => {
+  const input = [
+    'X-Auth-Token: auth_tok_111',
+    'X-CSRF-Token: csrf_hdr_222',
+    'Proxy-Authorization: Basic cHJveHk6cGFzcw==',
+    'X-API-Key: api_hdr_333',
+    'Authorization: Bearer user_a@example.com',
+    'https://alice:p@ssw0rd@api.example.com:8443/v1?session=sess_444&key=k_555&secret=sec_666',
+    '{"csrf_token":"ct_1","csrfToken":"ct_2","client_secret":"cs_3","api-key":"ak_4","passwd":"pw_5","pin_token":98765}',
+    '{"nested":"{\\"client_secret\\":\\"nested_esc_777\\",\\"password\\":\\"esc_pw_888\\"}"}',
+    'token=form_tok&passwd=form_pw&api_key=form_ak',
+  ].join('\n');
 
-  const forbidden = [
-    'user_a@example.com', 'alice:s3cr3t', 'qk_999', 'qt_888',
-    'dXNlcjpwYXNz', 'sid=c1', 'sid=c2', 'xk_1', 'ak_2', 'sec_3',
-    'at_4', 'rt_5', 'pw_6', 's=123', 's=456', 'form_tok', 'form_pw',
-    'hdr_key', 'q_at_7', 'q_pw_8', 'a_123@example.com',
+  const out = redactSecrets(input);
+  const secrets = [
+    'auth_tok_111', 'csrf_hdr_222', 'cHJveHk6cGFzcw==', 'api_hdr_333',
+    'user_a@example.com', 'alice:p@ssw0rd', 'p@ssw0rd', 'sess_444', 'k_555',
+    'sec_666', 'ct_1', 'ct_2', 'cs_3', 'ak_4', 'pw_5', '98765',
+    'nested_esc_777', 'esc_pw_888', 'form_tok', 'form_pw', 'form_ak',
   ];
-
-  for (const [field, val] of Object.entries(fields)) {
-    const redacted = redactSecrets(val);
-    for (const secret of forbidden) {
-      assert.equal(redacted.includes(secret), false, `Secret '${secret}' leaked in ${field}: ${redacted}`);
-    }
-    assert.equal(redacted.includes('***REDACTED***'), true, `Expected ***REDACTED*** in ${field}`);
+  for (const s of secrets) {
+    assert.equal(out.includes(s), false, `Secret leaked: ${s}\n${out}`);
   }
+  assert.equal(out.includes('***REDACTED***'), true);
+});
+
+test('redactSecrets does not corrupt normal non-secret text', () => {
+  const clean = 'Author: bluapi\nStatus: PASS\n{"title":"Hello world","monkey":"banana","count":42}';
+  assert.equal(redactSecrets(clean), clean);
 });

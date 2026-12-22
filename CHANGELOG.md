@@ -5,6 +5,20 @@ All notable changes to `bluapi` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.3.3] - 2026-12-22
+
+### Changed
+- **Skip Semantics, UI Gating & Reporter Hardening (`run-demo.mjs`, `SKILL.md`, `report-template.md`):**
+  - Defined executed tests strictly as `PASS | FAIL` (`SKIP` excluded); `0` executed tests yields `BLOCKED` even when `skipped > 0`.
+  - Added `requiredTestIds` gating covering both `ENDPOINTS[].testIds` and `UI_MISMATCHES[].testId`, plus separate `UI Mismatch Verification (x/y)` metric.
+  - Added strict reporter schema validation (`Array.isArray(results)`, `results.length > 0`, valid `name`/`status`) and non-zero exit code handling (`Stage: No Tests Collected` / `Runner Failure`, `Cleanup: Not executed`).
+  - Added safe Markdown rendering (`safeFence` dynamic backtick length & `safeInline` escaping) to prevent Markdown injection via `Expected`, `Actual`, `message`, `blockerError`, or unmapped test names.
+- **Expanded Redaction (`redact.mjs`, `test-redaction.mjs`):**
+  - Broadened case-insensitive header/JSON/query/form redaction (`X-Auth-Token`, `X-CSRF-Token`, `Proxy-Authorization`, `csrf_token`, `csrfToken`, `client_secret`, `api-key`, `passwd`, `session`, non-string & escaped/nested JSON, and URL credentials with `@` in passwords).
+- **Fixture Coverage & CI:**
+  - Added `T-021`..`T-024` (`EP-001` empty/missing email/missing password; `EP-004` `Content-Type: text/plain`), bringing the fixture suite to 24 order-independent tests.
+  - Updated `report-template.md` (`Runner Failure`, `No Tests Collected`), `tests/scenarios/api-discovery-and-inventory.md`, `tests/validate.py`, and CI steps for all-skip, missing UI `T-012`, empty/invalid reporter, non-zero exit, redaction end-to-end, and Markdown injection.
+
 ## [3.3.2] - 2026-12-22
 
 ### Changed

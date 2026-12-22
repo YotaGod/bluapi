@@ -3,7 +3,7 @@ name: bluapi
 description: Discovers backend API contracts, cross-checks frontend API calls for UI blind spots, generates and executes negative and auth API tests, and writes honest execution reports. Use when verifying REST or GraphQL APIs, catching frontend-to-backend mismatches, or testing auth, ownership, and validation boundaries.
 license: MIT
 metadata:
-  version: "3.3.2"
+  version: "3.3.3"
   author: "bluapi"
 ---
 
@@ -45,14 +45,15 @@ Select the mode explicitly from the user's request before starting:
 6. **Never Edit App Source to Pass Tests:** Never modify application source code just to make a failing API test pass; report the real failure.
 7. **Coverage & Status Aggregation Rules:**
    - **Valid `Test Status` Values:** `PASS`, `FAIL`, `BLOCKED`, `unverified`, `partial`, `N/A`.
-   - **Endpoints Tested (%):** `(endpoints with >= 1 executed test case / total endpoints in scope) * 100`.
+   - **Executed Test Definition:** An executed test is `PASS` or `FAIL`; `SKIP` is NOT an executed test.
+   - **Endpoints Tested (%):** `(endpoints with >= 1 executed PASS/FAIL test / total endpoints in scope) * 100`. An endpoint whose tests are all `SKIP` is NOT counted as tested and is `BLOCKED` during `full-run`.
    - **Fully Verified Endpoints (Contract Coverage %):** `(endpoints with Test Status == PASS / total endpoints in scope) * 100`. Do not conflate `100% Endpoints Tested` with `100% Contract Coverage`.
+   - **UI Mismatch Verification:** `(UI-xxx mapped tests with PASS / total UI-xxx mismatches)`. Tracked separately so UI coverage is not hidden behind `Fully Verified Endpoints`.
    - **Applicable Scenarios:** A negative/auth case is *applicable* iff the verified contract supports that condition (`401`/`403` on protected/role/ownership routes, `404` on parameterized resource routes, `400`/`422` on validated inputs).
    - **Untested / Out-of-Scope `N/A`:** `N/A` applies ONLY to endpoints excluded from scope or out-of-scope protocols (`gRPC`/`WebSocket`/`SOAP`/`tRPC`). An in-scope endpoint with `0` executed tests during `full-run` MUST be `BLOCKED` or `unverified` — never `N/A` or `PASS`.
-   - **Endpoint Status:** `PASS` only if **all** applicable scenarios are executed and pass; if happy path passes (or a subset passes) while any applicable negative/auth case is missing or skipped, mark `partial`; if any executed case fails, mark `FAIL`.
-   - **Overall Status:** `0` tests executed or server/runner failure = `BLOCKED`; any `FAIL` overrides `PASS` (`FAIL`); any `partial` endpoint or skipped applicable case with `0` failures = `partial`; all applicable cases executed and passed (`0` failed, `0` skipped, `0` partial endpoints) = `PASS`. Always report `Skipped` count explicitly.
-   - **GraphQL Status Mapping:** Map `errors[].extensions.code` on HTTP `200`: `UNAUTHENTICATED` -> `401`, `FORBIDDEN` -> `403`, `BAD_USER_INPUT` / `GRAPHQL_VALIDATION_FAILED` / `BAD_REQUEST` -> `400/422`, `NOT_FOUND` -> `404`, `CONFLICT` -> `409`, `TOO_MANY_REQUESTS` -> `429`, `INTERNAL_SERVER_ERROR` -> `500`.
-   - **Redaction:** Redact tokens, passwords, API keys, and cookies (`***REDACTED***`) in all logs, `Raw Runner Output`, and reports.
+   - **Endpoint Status:** `PASS` only if **all** applicable scenarios are executed and pass; if some tests execute and pass while any applicable case is `SKIP` or missing, mark `partial`; if all tests are `SKIP`, mark `BLOCKED`; if any executed case fails, mark `FAIL`.
+   - **Overall Status:** `0` executed (`PASS`+`FAIL`) tests even if `SKIP > 0`, or server/runner/reporter failure = `BLOCKED`; any `FAIL` overrides `PASS` (`FAIL`); any `partial`/`unverified` endpoint, missing required `EP-xxx`/`UI-xxx` test ID, `SKIP > 0`, or unmapped test with `0` failures = `partial`; `PASS` ONLY if all endpoints `PASS`, all `UI-xxx` mapped tests `PASS`, `0` failed, `0` skipped, `0` unmapped, and `Fully Verified == total endpoints`. Always report `Skipped` count explicitly.
+   - **Safe Rendering & Redaction:** Redact tokens, passwords, API keys, CSRF/session secrets, and cookies (`***REDACTED***`) across all dynamic fields (`Expected`, `Actual`, `message`, `blockerError`, unmapped test names, `Raw Runner Output`), and render dynamic values inside length-safe fenced code blocks or escaped inline text to prevent Markdown injection.
 
 ---
 
