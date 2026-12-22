@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Static QA validation for bluapi v3.0.0 (frontmatter, references, installers, and fixtures)."""
+"""Static QA validation for bluapi v3.1.0 (frontmatter, references, templates, installers, and fixtures)."""
 
 from pathlib import Path
 import re
@@ -41,7 +41,7 @@ def parse_frontmatter(text: str) -> dict:
     return data
 
 
-def validate_skill_md() -> list[str]:
+def validate_skill_and_references() -> list[str]:
     errors = []
     text = SKILL_MD.read_text(encoding="utf-8")
     fm = parse_frontmatter(text)
@@ -60,20 +60,57 @@ def validate_skill_md() -> list[str]:
     elif any(not isinstance(v, str) for v in meta.values()):
         errors.append("SKILL.md metadata values must be strings")
 
-    # Check relative markdown links in SKILL.md
     for link_match in re.finditer(r"\[[^\]]+\]\(([^)]+)\)", text):
         rel_target = link_match.group(1)
         if rel_target.startswith(("http://", "https://", "#")):
             continue
         target_path = (SKILL_DIR / rel_target).resolve()
-        if not target_path.exists():
-            errors.append(f"Broken relative link in SKILL.md: {rel_target}")
+        if not target_path.exists() or target_path.stat().st_size == 0:
+            errors.append(f"Broken or empty relative link in SKILL.md: {rel_target}")
 
-    # Ensure no UI browser automation / screenshot instructions slipped into bluapi
+    for ref in (SKILL_DIR / "references").glob("*.md"):
+        if ref.stat().st_size == 0:
+            errors.append(f"Empty reference file: {ref.relative_to(ROOT)}")
+
     for forbidden in ("page.goto(", "browser_subagent", "maestro test"):
         if forbidden in text.lower():
             errors.append(f"Forbidden UI/browser instruction in SKILL.md: {forbidden}")
 
+    inv_tpl = (SKILL_DIR / "references" / "api-inventory-template.md").read_text(encoding="utf-8")
+    for req_sec in ("## Runtime Context", "## Endpoint Index", "## Frontend API Call Cross-Check", "## Removed / Moved Endpoints"):
+        if req_sec not in inv_tpl:
+            errors.append(f"api-inventory-template.md missing required section: {req_sec}")
+
+    rep_tpl = (SKILL_DIR / "references" / "report-template.md").read_text(encoding="utf-8")
+    for req_sec in ("## Metadata", "## Endpoint & UI Cross-Check Summary", "## Per-Endpoint Results Matrix", "## Failure & Error Details"):
+        if req_sec not in rep_tpl:
+            errors.append(f"report-template.md missing required section: {req_sec}")
+
+    return errors
+
+
+def validate_no_stale_claims() -> list[str]:
+    errors = []
+    targets = [
+        ROOT / "README.md",
+        SKILL_DIR,
+        ROOT / "scripts",
+        ROOT / "tests" / "scenarios",
+    ]
+    forbidden_phrases = (
+        "while repository is private",
+        "once repository is public",
+        ".bluapi/",
+    )
+    for entry in targets:
+        files = [entry] if entry.is_file() else list(entry.rglob("*"))
+        for f in files:
+            if not f.is_file():
+                continue
+            content = f.read_text(encoding="utf-8", errors="ignore").lower()
+            for phrase in forbidden_phrases:
+                if phrase in content:
+                    errors.append(f"Stale phrase/path '{phrase}' found in {f.relative_to(ROOT)}")
     return errors
 
 
@@ -113,6 +150,10 @@ def validate_fixture_inventory() -> list[str]:
         return ["Missing tests/fixtures/express-sample/expected-inventory.md"]
     text = inv.read_text(encoding="utf-8")
 
+    for req_col in ("Test IDs", "Test Status", "Mapped Test ID", "Severity", "Confidence", "## Runtime Context"):
+        if req_col not in text:
+            errors.append(f"expected-inventory.md missing required column/section: {req_col}")
+
     for m in re.finditer(r"`((?:src/|frontend/|\.?env\.example|package\.json)[^`:\s]*):(\d+)(?:-\d+)?`", text):
         rel_file, line_str = m.group(1), m.group(2)
         target = FIXTURE_DIR / rel_file
@@ -128,7 +169,8 @@ def validate_fixture_inventory() -> list[str]:
 
 def main() -> int:
     all_errors = []
-    all_errors.extend(validate_skill_md())
+    all_errors.extend(validate_skill_and_references())
+    all_errors.extend(validate_no_stale_claims())
     all_errors.extend(validate_installer_file_lists())
     all_errors.extend(validate_fixture_inventory())
 
@@ -137,9 +179,10 @@ def main() -> int:
             print(f"[FAIL] {err}", file=sys.stderr)
         return 1
 
-    print("[OK] SKILL.md frontmatter, relative links, and boundaries valid")
+    print("[OK] SKILL.md frontmatter, references, and template sections valid")
+    print("[OK] No stale private-repo claims or legacy .bluapi/ paths")
     print("[OK] install.sh and install.ps1 FILES match skills/bluapi")
-    print("[OK] Express + frontend fixture expected-inventory.md citations verified")
+    print("[OK] Express + frontend fixture expected-inventory.md citations and columns verified")
     return 0
 
 

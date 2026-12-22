@@ -177,13 +177,28 @@ stage_files() {
   fi
 }
 
+is_bluapi_owned_dir() {
+  local dir="$1"
+  [[ -f "$dir/SKILL.md" ]] && grep -qE '^name:[[:space:]]*bluapi[[:space:]]*$' "$dir/SKILL.md"
+}
+
+dir_has_entries() {
+  local dir="$1"
+  [[ -d "$dir" ]] && [[ -n "$(ls -A "$dir" 2>/dev/null)" ]]
+}
+
 install_to_target() {
   local target_dir="$1"
   echo "Installing bluapi -> $target_dir"
 
-  if [[ -f "$target_dir/SKILL.md" && "$UPGRADE" == false ]]; then
+  if is_bluapi_owned_dir "$target_dir" && [[ "$UPGRADE" == false ]]; then
     echo "  [skip] $target_dir/SKILL.md already exists (use --upgrade to overwrite)"
     return 0
+  fi
+
+  if dir_has_entries "$target_dir" && ! is_bluapi_owned_dir "$target_dir"; then
+    echo "Error: Refusing to overwrite non-empty directory '$target_dir' not owned by bluapi." >&2
+    return 1
   fi
 
   if [[ "$DRY_RUN" == true ]]; then
@@ -235,6 +250,11 @@ uninstall_target() {
   if [[ ! -d "$target_dir" ]]; then
     echo "  [skip] $target_dir does not exist"
     return 0
+  fi
+
+  if dir_has_entries "$target_dir" && ! is_bluapi_owned_dir "$target_dir"; then
+    echo "Error: Refusing to remove non-empty directory '$target_dir' not owned by bluapi." >&2
+    return 1
   fi
 
   if [[ "$DRY_RUN" == true ]]; then
@@ -383,10 +403,10 @@ if [[ "$SCOPE" == "project" && -z "$CUSTOM_TARGET" ]]; then
   echo "Syncing project agent instruction files..."
   AGENTS_PATHS="$(collect_installed_agents_md_paths)"
   CLAUDE_PATHS="$(collect_installed_claude_md_paths)"
-  if [[ -n "$AGENTS_PATHS" ]]; then
+  if [[ -n "$AGENTS_PATHS" || -f "AGENTS.md" ]]; then
     sync_instruction_file "AGENTS.md" "$AGENTS_PATHS"
   fi
-  if [[ -n "$CLAUDE_PATHS" ]]; then
+  if [[ -n "$CLAUDE_PATHS" || -f "CLAUDE.md" ]]; then
     sync_instruction_file "CLAUDE.md" "$CLAUDE_PATHS"
   fi
 fi

@@ -175,12 +175,29 @@ function Get-InstalledClaudeMdPaths {
     return ""
 }
 
+function Test-BluapiOwnedDir {
+    param([string]$Dir)
+    $SkillFile = Join-Path $Dir "SKILL.md"
+    if (-not (Test-Path $SkillFile)) { return $false }
+    $Raw = [System.IO.File]::ReadAllText((Resolve-Path $SkillFile).Path)
+    return ($Raw -match '(?m)^name:\s*bluapi\s*$')
+}
+
+function Test-DirHasEntries {
+    param([string]$Dir)
+    if (-not (Test-Path $Dir)) { return $false }
+    return ((Get-ChildItem -Path $Dir -Force | Measure-Object).Count -gt 0)
+}
+
 if ($Uninstall) {
     foreach ($TargetDir in $Targets) {
         Write-Output "Uninstalling bluapi -> $TargetDir"
         if (-not (Test-Path $TargetDir)) {
             Write-Output "  [skip] $TargetDir does not exist"
             continue
+        }
+        if ((Test-DirHasEntries -Dir $TargetDir) -and (-not (Test-BluapiOwnedDir -Dir $TargetDir))) {
+            throw "Refusing to remove non-empty directory '$TargetDir' not owned by bluapi."
         }
         if ($DryRun) {
             Write-Output "  [dry-run] remove $TargetDir"
@@ -208,9 +225,13 @@ if ($Uninstall) {
 foreach ($TargetDir in $Targets) {
     Write-Output "Installing bluapi -> $TargetDir"
 
-    if ((Test-Path (Join-Path $TargetDir "SKILL.md")) -and (-not $Upgrade)) {
+    if ((Test-BluapiOwnedDir -Dir $TargetDir) -and (-not $Upgrade)) {
         Write-Output "  [skip] $TargetDir\SKILL.md already exists (use -Upgrade to overwrite)"
         continue
+    }
+
+    if ((Test-DirHasEntries -Dir $TargetDir) -and (-not (Test-BluapiOwnedDir -Dir $TargetDir))) {
+        throw "Refusing to overwrite non-empty directory '$TargetDir' not owned by bluapi."
     }
 
     if ($DryRun) {
@@ -283,10 +304,10 @@ if ($Scope -eq "project" -and (-not $Target)) {
     Write-Output "Syncing project agent instruction files..."
     $AgentsPaths = Get-InstalledAgentsMdPaths
     $ClaudePaths = Get-InstalledClaudeMdPaths
-    if ($AgentsPaths) {
+    if ($AgentsPaths -or (Test-Path "AGENTS.md")) {
         Sync-BluapiInstructionFile -FilePath "AGENTS.md" -PathsText $AgentsPaths
     }
-    if ($ClaudePaths) {
+    if ($ClaudePaths -or (Test-Path "CLAUDE.md")) {
         Sync-BluapiInstructionFile -FilePath "CLAUDE.md" -PathsText $ClaudePaths
     }
 }

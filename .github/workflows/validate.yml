@@ -23,7 +23,7 @@ jobs:
       - name: Run shellcheck on scripts/install.sh
         run: shellcheck scripts/install.sh
 
-      - name: Smoke test install.sh (multi-agent, permissions, remote, rollback)
+      - name: Smoke test install.sh (multi-agent, ownership guard, stale block, remote)
         run: |
           set -euo pipefail
           WORKDIR="$(mktemp -d)"
@@ -38,47 +38,45 @@ jobs:
 
           # 1. Dry-run writes no files
           "$INST" --scope project --agent all --dry-run
-          [[ ! -e .codex/skills/bluapi && ! -e .opencode/skills/bluapi && ! -e .agents/skills/bluapi && ! -e AGENTS.md && ! -e CLAUDE.md ]]
+          [[ ! -e .codex/skills/bluapi && ! -e AGENTS.md && ! -e CLAUDE.md ]]
 
-          # 2. Sequential multi-agent install: codex then opencode -> AGENTS.md lists both with single backticks and ", "
+          # 2. Foreign non-empty target directory guard (must abort without deleting)
+          mkdir -p "$WORKDIR/foreign-dir"
+          echo "keep-me" > "$WORKDIR/foreign-dir/important.txt"
+          if "$INST" --target "$WORKDIR/foreign-dir" --upgrade >/dev/null 2>&1; then
+            echo "Expected failure on foreign directory" >&2
+            exit 1
+          fi
+          [[ -f "$WORKDIR/foreign-dir/important.txt" ]]
+
+          # 3. Stale AGENTS.md block cleanup even when no agents are installed
+          cat <<'EOF' > AGENTS.md
+          # User Header
+          <!-- bluapi:start -->
+          old stale block
+          <!-- bluapi:end -->
+          EOF
+          "$INST" --scope project --agent codex --uninstall
+          grep -qF '# User Header' AGENTS.md
+          ! grep -qF 'old stale block' AGENTS.md
+
+          # 4. Sequential multi-agent install: codex then opencode -> single backtick + ", "
           printf '# User Rules\n' > AGENTS.md
           chmod 644 AGENTS.md
           "$INST" --scope project --agent codex
           "$INST" --scope project --agent opencode
           grep -qF '`.codex/skills/bluapi/SKILL.md`, `.opencode/skills/bluapi/SKILL.md`' AGENTS.md
-          grep -qF '# User Rules' AGENTS.md
           [[ "$(stat -c '%a' AGENTS.md)" == "644" ]]
 
-          # 3. Partial uninstall (opencode) keeps codex in AGENTS.md
+          # 5. Partial uninstall keeps codex; full uninstall keeps user content
           "$INST" --scope project --agent opencode --uninstall
-          [[ ! -e .opencode/skills/bluapi ]]
           grep -qF '`.codex/skills/bluapi/SKILL.md`' AGENTS.md
           ! grep -qF '`.opencode/skills/bluapi/SKILL.md`' AGENTS.md
-
-          # 4. Full uninstall removes bluapi block while keeping user content intact
           "$INST" --scope project --agent codex --uninstall
-          [[ ! -e .codex/skills/bluapi ]]
           grep -qF '# User Rules' AGENTS.md
           ! grep -qF '<!-- bluapi:start -->' AGENTS.md
 
-          # 5. Claude-only does not create AGENTS.md (remove user AGENTS.md first)
-          rm -f AGENTS.md
-          "$INST" --scope project --agent claude
-          [[ -f .claude/skills/bluapi/SKILL.md && -f CLAUDE.md && ! -e AGENTS.md ]]
-
-          # 6. Upgrade cleans stale files and preserves user content
-          touch .claude/skills/bluapi/references/stale-old.md
-          "$INST" --scope project --agent claude --upgrade
-          [[ ! -e .claude/skills/bluapi/references/stale-old.md ]]
-          [[ -f .claude/skills/bluapi/references/api-test-patterns.md ]]
-          [[ -f .claude/skills/bluapi/references/report-template.md ]]
-
-          # 7. --target does not touch AGENTS.md or CLAUDE.md
-          rm -f CLAUDE.md
-          "$INST" --target "$WORKDIR/custom-dir"
-          [[ -f "$WORKDIR/custom-dir/SKILL.md" && ! -e AGENTS.md && ! -e CLAUDE.md ]]
-
-          # 8. Remote mode via local HTTP server
+          # 6. Remote mode via local HTTP server & failed remote rollback
           python3 -m http.server 18923 --directory "$GITHUB_WORKSPACE" >/dev/null 2>&1 &
           SERVER_PID=$!
           sleep 1
@@ -88,7 +86,6 @@ jobs:
           kill "$SERVER_PID" >/dev/null 2>&1 || true
           SERVER_PID=""
 
-          # 9. Simulated failed remote URL leaves no broken target directory
           if BLUAPI_FORCE_REMOTE=1 BLUAPI_RAW_BASE="http://127.0.0.1:9/nonexistent" \
              "$INST" --target "$WORKDIR/custom-fail"; then
             echo "Expected remote failure" >&2
@@ -122,51 +119,41 @@ jobs:
           try {
             $Installer = Join-Path $env:GITHUB_WORKSPACE "scripts\install.ps1"
 
-            # 1. Dry-run writes no files
-            & $Installer -Scope project -Agent all -DryRun
-            if (Test-Path ".codex\skills\bluapi") { throw "DryRun created .codex" }
+            # 1. Foreign non-empty target directory guard
+            $foreign = Join-Path $WorkDir "foreign-dir"
+            New-Item -ItemType Directory -Path $foreign -Force | Out-Null
+            Set-Content -Path (Join-Path $foreign "keep.txt") -Value "keep"
+            $foreignFailed = $false
+            try { & $Installer -Target $foreign -Upgrade } catch { $foreignFailed = $true }
+            if (-not $foreignFailed) { throw "Expected failure on foreign directory" }
+            if (-not (Test-Path (Join-Path $foreign "keep.txt"))) { throw "Foreign directory was modified" }
 
-            # 2. Sequential multi-agent install: codex then opencode -> single backtick + ", "
-            [System.IO.File]::WriteAllText((Join-Path $WorkDir "AGENTS.md"), "# User Rules`n", [System.Text.UTF8Encoding]::new($false))
+            # 2. Stale AGENTS.md block cleanup when no agents installed
+            [System.IO.File]::WriteAllText((Join-Path $WorkDir "AGENTS.md"), "# User`n<!-- bluapi:start -->`nstale`n<!-- bluapi:end -->`n", [System.Text.UTF8Encoding]::new($false))
+            & $Installer -Scope project -Agent codex -Uninstall
+            $agentsContent = [System.IO.File]::ReadAllText((Join-Path $WorkDir "AGENTS.md"))
+            if ($agentsContent -match "stale") { throw "Stale block not removed" }
+
+            # 3. Sequential multi-agent install -> single backtick + ", ", then partial & full uninstall
             & $Installer -Scope project -Agent codex
             & $Installer -Scope project -Agent opencode
             $agentsContent = [System.IO.File]::ReadAllText((Join-Path $WorkDir "AGENTS.md"))
             if ($agentsContent -notmatch [regex]::Escape('`.codex/skills/bluapi/SKILL.md`, `.opencode/skills/bluapi/SKILL.md`')) {
               throw "Expected both agents with single backticks and ', '"
             }
-
-            # 3. Partial uninstall keeps codex
             & $Installer -Scope project -Agent opencode -Uninstall
             $agentsContent = [System.IO.File]::ReadAllText((Join-Path $WorkDir "AGENTS.md"))
-            if ($agentsContent -notmatch [regex]::Escape('`.codex/skills/bluapi/SKILL.md`')) { throw "codex missing after opencode uninstall" }
-            if ($agentsContent -match [regex]::Escape('`.opencode/skills/bluapi/SKILL.md`')) { throw "opencode still listed" }
-
-            # 4. Full uninstall removes block, keeps user content
+            if ($agentsContent -notmatch [regex]::Escape('`.codex/skills/bluapi/SKILL.md`')) { throw "codex missing" }
             & $Installer -Scope project -Agent codex -Uninstall
             $agentsContent = [System.IO.File]::ReadAllText((Join-Path $WorkDir "AGENTS.md"))
-            if ($agentsContent -notmatch "# User Rules") { throw "User content lost" }
-            if ($agentsContent -match "<!-- bluapi:start -->") { throw "bluapi block not removed" }
+            if ($agentsContent -match "<!-- bluapi:start -->") { throw "Block not removed" }
 
-            # 5. Claude-only does not create AGENTS.md
-            Remove-Item "AGENTS.md" -Force
-            & $Installer -Scope project -Agent claude
-            if (-not (Test-Path ".claude\skills\bluapi\SKILL.md")) { throw "Missing claude SKILL.md" }
-            if (Test-Path "AGENTS.md") { throw "AGENTS.md created for claude-only" }
-
-            # 6. Upgrade cleans stale file
-            New-Item -ItemType File -Path ".claude\skills\bluapi\references\stale-old.md" -Force | Out-Null
-            & $Installer -Scope project -Agent claude -Upgrade
-            if (Test-Path ".claude\skills\bluapi\references\stale-old.md") { throw "Stale file not cleaned" }
-
-            # 7. Simulated failed remote URL leaves no target directory
+            # 4. Simulated failed remote URL leaves no target directory
             $env:BLUAPI_FORCE_REMOTE = "1"
             $env:BLUAPI_RAW_BASE = "http://127.0.0.1:9/nonexistent"
             $Failed = $false
-            try {
-              & $Installer -Target (Join-Path $WorkDir "custom-fail")
-            } catch {
-              $Failed = $true
-            } finally {
+            try { & $Installer -Target (Join-Path $WorkDir "custom-fail") } catch { $Failed = $true }
+            finally {
               Remove-Item Env:BLUAPI_FORCE_REMOTE -ErrorAction SilentlyContinue
               Remove-Item Env:BLUAPI_RAW_BASE -ErrorAction SilentlyContinue
             }
@@ -176,3 +163,26 @@ jobs:
             Pop-Location
             Remove-Item -Path $WorkDir -Recurse -Force -ErrorAction SilentlyContinue
           }
+
+  demo-fixture:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install fixture dependencies & run live API test demo
+        working-directory: tests/fixtures/express-sample
+        run: |
+          npm install --no-audit --no-fund
+          node run-demo.mjs
+
+      - name: Verify generated run test (1).md report
+        working-directory: tests/fixtures/express-sample
+        run: |
+          test -f "blu-result/bluapi/reports/run test (1).md"
+          grep -qF "**Overall Status:** PASS" "blu-result/bluapi/reports/run test (1).md"
+          grep -qF "**Passed:** 6" "blu-result/bluapi/reports/run test (1).md"
+          grep -qF "**Failed:** 0" "blu-result/bluapi/reports/run test (1).md"

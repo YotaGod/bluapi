@@ -2,96 +2,56 @@
 
 Use these rules during **Stage 1 (Discovery)** and **Stage 2 (Contract Verification)** to locate endpoints, contracts, validation rules, and auth/ownership checks from backend source code.
 
-> **Fast Path (`bluarc`):** If `blu-result/bluarc/codebase-map.md` (or legacy `.agents/codebase-map.md`) exists, read it first to jump directly to the listed backend entrypoints, route modules, controllers, and middleware files. Only scan directories manually for areas not covered by the map.
+> **Fast Path (`bluarc`):** If `blu-result/bluarc/codebase-map.md` (or legacy `.agents/codebase-map.md`) exists, read it first to jump directly to backend entrypoints, route modules, controllers, and middleware files.
 
 ---
 
-## 1. Express.js (and Fastify / Koa / Hono)
+## Global Contract & Normalization Rules
 
-### Where to Look
-- Entrypoints: `src/index.ts`, `src/app.ts`, `src/server.ts`, `app.js`, `server.js`
-- Routes: `src/routes/**`, `routes/**`, `src/modules/**/routes.*`
-- Middleware & Validators: `src/middleware/**`, `src/validators/**`, `src/schemas/**`
-
-### What to Trace
-1. **Mount Prefixes:** Check `app.use('/api/v1', apiRouter)` and nested `router.use('/users', userRouter)` to reconstruct the full mounted path.
-2. **Route Definitions:** `router.get('/...', ...middleware, handler)`, `.post(...)`, `.put(...)`, `.patch(...)`, `.delete(...)`, `router.route('/...').get(...).post(...)`. Record exact `file:line`.
-3. **Auth Middleware:** Look for `authenticate`, `requireAuth`, `verifyJwt`, `passport.authenticate`, or `req.headers.authorization` / `req.headers['x-api-key']` checks (both router-level `router.use(auth)` and per-route middleware).
-4. **Ownership / Role Checks:** Inspect controllers/services for `req.user.id !== resource.userId` or `requireRole('admin')` returning `403`.
-5. **Validation & Status Codes:** Check Zod (`schema.parse` / `safeParse`), Joi (`schema.validate`), `express-validator` (`body()`, `param()`, `query()`), or manual `res.status(400)` / `res.status(201)` / `res.status(404)` calls.
-
----
-
-## 2. Next.js API Routes
-
-### Where to Look
-- **App Router:** `app/api/**/route.{ts,js}` or `src/app/api/**/route.{ts,js}`
-- **Pages Router:** `pages/api/**/*.{ts,js}` or `src/pages/api/**/*.{ts,js}`
-- **Global Middleware:** `middleware.{ts,js}` or `src/middleware.{ts,js}`
-
-### What to Trace
-1. **App Router Path Mapping:** File path `app/api/posts/[id]/route.ts` -> `/api/posts/:id`. Exported functions `GET`, `POST`, `PUT`, `PATCH`, `DELETE` define supported methods.
-2. **Pages Router Path Mapping:** File path `pages/api/posts/[id].ts` -> `/api/posts/:id`. Inspect `switch (req.method)` or `if (req.method === 'POST')` inside the default export.
-3. **Auth & Session:** Check `getServerSession`, `auth()`, `cookies()`, `headers().get('authorization')`, and `middleware.ts` `matcher` rules.
-4. **Payloads & Status Codes:** Inspect `await request.json()`, `searchParams.get(...)`, and `NextResponse.json(..., { status: ... })`.
+1. **Explicit vs. Implicit Status Codes:**
+   - Every explicit status code (`res.status(403)`, `HTTPException(status_code=404)`) MUST cite `file:line`.
+   - Framework-implicit statuses (e.g., FastAPI `422` Pydantic error, Express `404` unmatched route, Laravel `422` FormRequest) MUST be labeled `"implicit via <framework>"` and MUST NOT be claimed as runtime-verified until executed.
+2. **Payload Derivation:**
+   - Derive valid payloads only from validators (Zod/Joi/Pydantic/FormRequest/DTO), TypeScript/Go/Java/C# types, enums, defaults, seed scripts, or OpenAPI/Swagger specs.
+   - If a field's valid shape cannot be determined from source, mark it `"unverified"` — never invent sample data.
+3. **Cross-Framework Parameter & Path Normalization:**
+   - Normalize `:id` (Express/Rails/Gin), `[id]` (Next.js), `{id}` (FastAPI/Laravel/Chi/Spring/ASP.NET), and `<int:id>` (Django) when matching against frontend calls.
+   - Note **trailing slash** strictness, **wildcard** routes (`*`, `[...slug]`), **nested routers** (`app.use('/api', v1Router)`), **conditional/feature-flag routes** (`if (env.ENABLE_X)`), **global error handlers** (`app.use((err, req, res, next) => ...)`), and **rate limiters** (`429`).
+4. **Out-of-Scope Protocols:**
+   - `bluapi` covers **REST (HTTP/JSON/multipart)** and **GraphQL**.
+   - **gRPC, WebSocket, SOAP, and tRPC** are out of scope; if detected, record them as `"out of scope (<protocol>)"` in the inventory without generating tests.
 
 ---
 
-## 3. FastAPI (Python)
+## Supported Stacks
 
-### Where to Look
-- Entrypoint: `main.py`, `app/main.py`, `src/main.py`
-- Routers: `app/routers/**`, `app/api/**`, `app/endpoints/**`
-- Schemas & Deps: `app/schemas/**`, `app/models/**`, `app/core/security.py`, `app/dependencies.py`
+### 1. Express.js / Fastify / Koa / Hono
+- Entrypoints: `src/index.*`, `src/app.*`, `src/server.*`; Routes: `src/routes/**`, `routes/**`; Middleware/Validators: `src/middleware/**`, `src/validators/**`.
+- Trace `app.use('/prefix', router)`, `router.use(auth)`, Zod/Joi/`express-validator`, rate-limit middleware (`429`), and global error middleware (`500`).
 
-### What to Trace
-1. **Router Prefixes:** Trace `app.include_router(router, prefix="/api/v1")` and `APIRouter(prefix="/items")`.
-2. **Decorators:** `@router.get(...)`, `@router.post(..., status_code=201)`, `@router.put(...)`, `@router.patch(...)`, `@router.delete(...)`.
-3. **Contracts:** Inspect Pydantic `BaseModel` classes for request bodies, `Query(...)` / `Path(...)` constraints, and `response_model=...`. FastAPI returns `422` by default for Pydantic validation errors.
-4. **Auth Dependencies:** Trace `Depends(get_current_user)`, `OAuth2PasswordBearer`, `HTTPBearer`, or `APIKeyHeader` for `401`/`403` behavior.
+### 2. NestJS
+- Controllers: `src/**/*.controller.ts` (`@Controller('prefix')`, `@Get()`, `@Post()`, `@Patch()`, `@Delete()`).
+- Global prefix/versioning: `app.setGlobalPrefix('api')`, `app.enableVersioning(...)` in `main.ts`.
+- Auth & Validation: `@UseGuards(JwtAuthGuard, RolesGuard)`, `@Roles(...)`, `ValidationPipe` + `class-validator` DTOs (`@IsEmail()`, `@MinLength()`).
 
----
+### 3. Next.js API Routes
+- App Router: `app/api/**/route.{ts,js}` (`GET`, `POST`, `PUT`, `PATCH`, `DELETE`).
+- Pages Router: `pages/api/**/*.{ts,js}` (`req.method`).
+- Middleware: `middleware.{ts,js}` (`matcher`), `getServerSession` / `auth()` / `cookies()`.
 
-## 4. Laravel (PHP)
+### 4. FastAPI & Django / DRF (Python)
+- **FastAPI:** `main.py`, `app/routers/**`, `app.include_router(..., prefix=...)`, `@router.<method>`, Pydantic `BaseModel` (`422` implicit), `Depends(get_current_user)`.
+- **Django / DRF:** `urls.py` (`path()`, `re_path()`, `DefaultRouter`), `views.py` / `viewsets.py` (`ModelViewSet`, `APIView`), `serializers.py`, `permission_classes` (`IsAuthenticated`, custom object permissions `has_object_permission`).
 
-### Where to Look
-- Route files: `routes/api.php`, `routes/web.php`, `bootstrap/app.php` (Laravel 11+ prefixes/middleware)
-- Controllers & Requests: `app/Http/Controllers/**`, `app/Http/Requests/**`
-- Auth & Policies: `app/Policies/**`, `app/Http/Middleware/**`
+### 5. Laravel & Ruby on Rails
+- **Laravel:** `routes/api.php`, `bootstrap/app.php`, `Route::apiResource`, `FormRequest::rules()` (`422` implicit), `Policies` (`403`).
+- **Rails:** `config/routes.rb` (`resources`, `namespace :api`), `app/controllers/**` (`before_action :authenticate_user!`), strong params (`params.require(...).permit(...)`), Pundit/CanCanCan (`403`).
 
-### What to Trace
-1. **API Prefix:** `routes/api.php` is typically mounted under `/api` (verify in `bootstrap/app.php` or `RouteServiceProvider.php`).
-2. **Route Declarations:** `Route::get/post/put/patch/delete`, `Route::apiResource('posts', PostController::class)` (maps to `index`, `store`, `show`, `update`, `destroy`), `Route::prefix(...)`, `Route::middleware('auth:sanctum')`.
-3. **Validation:** Inspect `FormRequest::rules()` or `$request->validate([...])` (Laravel returns `422` for JSON validation failures).
-4. **Ownership:** Check `$this->authorize(...)`, `Gate::allows(...)`, or Policy methods returning `false` (`403`).
+### 6. Go, Spring Boot & ASP.NET Core
+- **Go (`net/http`, Gin, Echo, Chi, Fiber):** `mux.HandleFunc`, `r.Group`, struct tags (`binding:"required"`, `validate:"required"`).
+- **Spring Boot:** `@RestController`, `@RequestMapping`, `@GetMapping`/`@PostMapping`, `@Valid` DTOs, `@PreAuthorize` / Spring Security config.
+- **ASP.NET Core:** `[ApiController]`, `[Route("api/[controller]")]`, `[HttpGet]`/`[HttpPost]`, `[Authorize(Roles = ...)]`, DataAnnotations / FluentValidation.
 
----
-
-## 5. Go (`net/http`, Gin, Echo, Chi, Fiber)
-
-### Where to Look
-- Entrypoints & Routers: `cmd/**/main.go`, `internal/router/**`, `internal/routes/**`, `routes/**`
-- Handlers & Middleware: `internal/handlers/**`, `internal/middleware/**`, `internal/dto/**`
-
-### What to Trace
-1. **Route Registration:**
-   - `net/http`: `mux.HandleFunc("GET /api/items/{id}", ...)` or `http.HandleFunc(...)`
-   - `gin`: `r.Group("/api")` + `grp.GET("/items/:id", ...)` + `grp.Use(AuthMiddleware())`
-   - `echo`: `e.Group("/api")` + `g.POST("/items", ...)`
-   - `chi`: `r.Route("/api", func(r chi.Router) { r.Use(...); r.Get("/items/{id}", ...) })`
-   - `fiber`: `app.Group("/api")` + `api.Post("/items", ...)`
-2. **Structs & Validation:** Inspect request structs with `json:"field"` and `binding:"required"` (Gin) or `validate:"required"` (`go-playground/validator`).
-3. **Status Codes:** Check `c.JSON(http.StatusCreated, ...)` / `w.WriteHeader(http.StatusBadRequest)` and auth middleware `401`/`403` returns.
-
----
-
-## 6. GraphQL APIs (When Present)
-
-### Where to Look
-- Schemas: `**/*.graphql`, `**/*.gql`, `src/schema/**`
-- Resolvers: `src/resolvers/**`, `src/graphql/**`
-
-### What to Trace
-- Endpoint path (typically `POST /graphql`, verified from server setup).
-- `type Query` and `type Mutation` signatures, required arguments (`!`), and input types.
-- Context-level auth and ownership checks inside resolvers.
+### 7. Serverless & GraphQL
+- **Serverless (AWS Lambda / Vercel / Cloudflare Workers):** `serverless.yml` / `template.yaml` HTTP events, `functions/**`, `api/**`.
+- **GraphQL:** `**/*.graphql`, `**/*.gql`, `src/resolvers/**`; trace `POST /graphql`, `Query`/`Mutation` signatures, input types, and `extensions.code` errors.
