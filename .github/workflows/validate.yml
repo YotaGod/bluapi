@@ -57,15 +57,17 @@ jobs:
           fi
           [[ -f "$WORKDIR/foreign-dir/important.txt" ]]
 
-          # 4. Stale AGENTS.md block cleanup even when no agents are installed
+          # 4. Stale AGENTS.md block cleanup preserving content before & after
           cat <<'EOF' > AGENTS.md
-          # User Header
+          # Before
           <!-- bluapi:start -->
           old stale block
           <!-- bluapi:end -->
+          # After
           EOF
           "$INST" --scope project --agent codex --uninstall
-          grep -qF '# User Header' AGENTS.md
+          grep -qF '# Before' AGENTS.md
+          grep -qF '# After' AGENTS.md
           ! grep -qF 'old stale block' AGENTS.md
 
           # 5. Sequential multi-agent install: codex then opencode -> single backtick + ", "
@@ -116,7 +118,7 @@ jobs:
             exit 1
           }
 
-      - name: Smoke test install.ps1 (regular file, foreign dir, stale block, remote)
+      - name: Smoke test install.ps1 (regular file, foreign dir, mid-file block, remote)
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
@@ -144,14 +146,13 @@ jobs:
             if (-not $foreignFailed) { throw "Expected failure on foreign directory" }
             if (-not (Test-Path (Join-Path $foreign "keep.txt"))) { throw "Foreign directory was modified" }
 
-            # 3. Stale AGENTS.md block cleanup preserving leading newline
-            [System.IO.File]::WriteAllText((Join-Path $WorkDir "AGENTS.md"), "`n# User`n<!-- bluapi:start -->`nstale`n<!-- bluapi:end -->`n", [System.Text.UTF8Encoding]::new($false))
+            # 3. Mid-file block removal preserves newline between Before and After content
+            [System.IO.File]::WriteAllText((Join-Path $WorkDir "AGENTS.md"), "`nBefore`n<!-- bluapi:start -->`nstale`n<!-- bluapi:end -->`nAfter`n", [System.Text.UTF8Encoding]::new($false))
             & $Installer -Scope project -Agent codex -Uninstall
             $agentsContent = [System.IO.File]::ReadAllText((Join-Path $WorkDir "AGENTS.md"))
-            if ($agentsContent -match "stale") { throw "Stale block not removed" }
-            if (-not $agentsContent.StartsWith("`n# User")) { throw "Leading newline was stripped" }
+            if ($agentsContent -ne "`nBefore`nAfter`n") { throw "Mid-file block removal corrupted newlines: '$agentsContent'" }
 
-            # 4. Sequential multi-agent install & partial uninstall
+            # 4. Sequential multi-agent install
             & $Installer -Scope project -Agent codex
             & $Installer -Scope project -Agent opencode
             $agentsContent = [System.IO.File]::ReadAllText((Join-Path $WorkDir "AGENTS.md"))
@@ -196,35 +197,77 @@ jobs:
         working-directory: tests/fixtures/express-sample
         run: npm ci --no-audit --no-fund
 
-      - name: Verify discovery-only mode (no server, Draft inventory)
+      - name: Verify discovery-only, crosscheck-only, and generate-only modes
         working-directory: tests/fixtures/express-sample
         shell: bash
         run: |
+          set -euo pipefail
+          INV="blu-result/bluapi/api-inventory.md"
+
           node run-demo.mjs --mode=discovery-only
-          grep -qF "**Inventory Status:** \`Draft\`" "blu-result/bluapi/api-inventory.md"
+          grep -qF "**Inventory Status:** \`Draft\`" "$INV"
+          ! grep -qF "## Frontend API Call Cross-Check" "$INV"
+          ! grep -qF "| \`PASS\` |" "$INV"
           test ! -d "blu-result/bluapi/reports"
 
-      - name: Verify full-run mode (live server, 17 tests, Finalized inventory, full report)
+          node run-demo.mjs --mode=crosscheck-only
+          grep -qF "**Inventory Status:** \`Cross-Checked\`" "$INV"
+          grep -qF "## Frontend API Call Cross-Check" "$INV"
+          ! grep -qF "| \`PASS\` |" "$INV"
+          test ! -d "blu-result/bluapi/reports"
+
+          node run-demo.mjs --mode=generate-only
+          grep -qF "**Inventory Status:** \`Cross-Checked\`" "$INV"
+          grep -qF "\`T-001..T-003\`" "$INV"
+          ! grep -qF "| \`PASS\` |" "$INV"
+          test ! -d "blu-result/bluapi/reports"
+
+      - name: Verify full-run PASS (18 independent tests, Finalized inventory, full report)
         working-directory: tests/fixtures/express-sample
         shell: bash
         run: |
+          set -euo pipefail
           node run-demo.mjs
-          grep -qF "**Inventory Status:** \`Finalized\`" "blu-result/bluapi/api-inventory.md"
+          INV="blu-result/bluapi/api-inventory.md"
           RPT="blu-result/bluapi/reports/run test (1).md"
+          grep -qF "**Inventory Status:** \`Finalized\`" "$INV"
           test -f "$RPT"
           for sec in "## Metadata" "## Endpoint & UI Cross-Check Summary" "## Per-Endpoint Results Matrix" "## UI Blind-Spot Mismatch Results" "## Failure & Error Details" "## Data Cleanup Status" "## Server / Environment Blockers" "## Raw Runner Output (Redacted)"; do
             grep -qF "$sec" "$RPT"
           done
           grep -qF "**Overall Status:** PASS" "$RPT"
-          grep -qF "**Passed:** 17" "$RPT"
+          grep -qF "**Endpoints Tested:** 5 (100%)" "$RPT"
+          grep -qF "**Fully Verified Endpoints (Contract Coverage):** 5 (100%)" "$RPT"
+          grep -qF "**Passed:** 18" "$RPT"
           grep -qF "**Failed:** 0" "$RPT"
 
-      - name: Verify BLOCKED path produces run test (2).md with Overall Status BLOCKED
+      - name: Verify FAIL path (--simulate-fail) produces honest FAIL report & inventory
         working-directory: tests/fixtures/express-sample
         shell: bash
         run: |
-          node run-demo.mjs --simulate-blocked
+          set -euo pipefail
+          node run-demo.mjs --simulate-fail
+          INV="blu-result/bluapi/api-inventory.md"
           RPT2="blu-result/bluapi/reports/run test (2).md"
           test -f "$RPT2"
-          grep -qF "**Overall Status:** BLOCKED" "$RPT2"
-          grep -qF "**Endpoints Tested:** 0 (0%)" "$RPT2"
+          grep -qF "**Overall Status:** FAIL" "$RPT2"
+          grep -qF "**Failed:** 1" "$RPT2"
+          grep -qF "### T-014" "$RPT2"
+          grep -F "| \`EP-005\` |" "$INV" | grep -qF "\`FAIL\`"
+          ! grep -F "| \`EP-005\` |" "$INV" | grep -qF "\`PASS\`"
+
+      - name: Verify BLOCKED path (--simulate-blocked) has no fake PASS claims
+        working-directory: tests/fixtures/express-sample
+        shell: bash
+        run: |
+          set -euo pipefail
+          node run-demo.mjs --simulate-blocked
+          INV="blu-result/bluapi/api-inventory.md"
+          RPT3="blu-result/bluapi/reports/run test (3).md"
+          test -f "$RPT3"
+          grep -qF "**Overall Status:** BLOCKED" "$RPT3"
+          grep -qF "**Command Executed:** \`Not executed\`" "$RPT3"
+          grep -qF "**Cleaned Records:** Not executed" "$RPT3"
+          grep -qF "**Endpoints Tested:** 0 (0%)" "$RPT3"
+          ! grep -qF "PASS" "$RPT3"
+          ! grep -qF "\`PASS\`" "$INV"

@@ -106,7 +106,11 @@ function Remove-BluapiBlock {
     }
 
     $HasCreatedMarker = $Raw -match [regex]::Escape("<!-- bluapi:created -->")
-    $Updated = [regex]::Replace($Raw, "(?s)\r?\n?<!-- bluapi:start -->.*?<!-- bluapi:end -->(\r?\n)?", "")
+    if ($Raw -match "(?s)^<!-- bluapi:start -->") {
+        $Updated = [regex]::Replace($Raw, "(?s)^<!-- bluapi:start -->.*?<!-- bluapi:end -->(\r?\n)?", "")
+    } else {
+        $Updated = [regex]::Replace($Raw, "(?s)\r?\n<!-- bluapi:start -->.*?<!-- bluapi:end -->", "")
+    }
 
     if ($HasCreatedMarker -and [string]::IsNullOrWhiteSpace($Updated)) {
         Remove-Item -Path $AbsPath -Force

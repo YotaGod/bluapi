@@ -7,15 +7,21 @@ blu-result/bluapi/api-inventory.md
 ```
 
 **Lifecycle, Status & Coverage Rules:**
-1. Update `Inventory Status` across stages: `Draft` (after Stage 2) -> `Cross-Checked` (after Stage 3) -> `Finalized` (after Stage 5 `full-run`).
+1. Update `Inventory Status` across stages:
+   - `Draft` (after Stage 2): Contains Runtime Context, Summary, Endpoint Index (`Test Status: unverified`), and Endpoint Contract Details. Do NOT include `Frontend API Call Cross-Check` or final `PASS` statuses.
+   - `Cross-Checked` (after Stage 3 / Stage 4): Adds `Frontend API Call Cross-Check`; `Test Status` remains `unverified`.
+   - `Finalized` (after Stage 5 `full-run`): Updates `Test IDs` and `Test Status` from actual execution (`PASS`, `FAIL`, `partial`, or `BLOCKED`).
 2. **Valid `Test Status` Values:** `PASS` | `FAIL` | `BLOCKED` | `unverified` | `partial` | `N/A`.
    - `PASS`: All applicable test cases for the endpoint executed and passed.
-   - `partial`: Happy path (or subset) passed, but one or more applicable negative/auth cases were skipped or not yet written.
+   - `partial`: Subset passed, but one or more applicable negative/auth cases were skipped or not yet written.
    - `FAIL`: One or more executed cases failed.
-   - `BLOCKED`: `0` cases executed for the endpoint due to server/runner blocker.
-   - `unverified`: Not yet executed (e.g., in `discovery-only` / `crosscheck-only` / `generate-only`).
-3. **Endpoints Tested (%):** `(endpoints with >= 1 executed test case / total endpoints in scope) * 100`.
-4. **Stable ID Policy:** Preserve existing `EP-xxx` IDs for matching `method + full path` (or GraphQL operation). Move deleted or relocated endpoints to `Removed / Moved Endpoints` instead of reusing their IDs.
+   - `BLOCKED`: `0` cases executed for an in-scope endpoint during `full-run` due to server/runner blocker.
+   - `unverified`: Not yet executed (`discovery-only` / `crosscheck-only` / `generate-only`).
+   - `N/A`: Excluded from requested scope or out-of-scope protocol (`gRPC`/`WebSocket`/`SOAP`/`tRPC`).
+3. **Coverage Metrics:**
+   - **Endpoints Tested (%):** `(endpoints with >= 1 executed test case / total endpoints in scope) * 100`.
+   - **Fully Verified Endpoints (%):** `(endpoints with Test Status == PASS / total endpoints in scope) * 100`.
+4. **Stable ID Policy:** Preserve existing `EP-xxx` IDs for matching `method + full path` (or GraphQL operation) and preserve `T-xxx` IDs for matching `(EP-xxx / UI-xxx, scenario)`. Move deleted/relocated endpoints to `Removed / Moved Endpoints` instead of reusing IDs.
 
 ---
 
@@ -46,13 +52,13 @@ blu-result/bluapi/api-inventory.md
 | ID | Method | Full Path | Auth | Ownership / Role | Status Codes | Test IDs | Test Status | Source |
 |---|---|---|---|---|---|---|---|---|
 | `EP-001` | `POST` | `/api/auth/register` | Public | None | `201`, `400`, `409` | `T-001..T-003` | `PASS` | `src/routes/auth.js:5` |
-| `EP-005` | `DELETE` | `/api/notes/:id` | Bearer JWT | Owner (`existing.userId === req.user.id`) | `204`, `401`, `403`, `404` | `T-012..T-015` | `PASS` | `src/routes/notes.js:24` |
+| `EP-005` | `DELETE` | `/api/notes/:id` | Bearer JWT | Owner (`existing.userId === req.user.id`) | `204`, `401`, `403`, `404` | `T-013..T-016` | `PASS` | `src/routes/notes.js:24` |
 
 ## Frontend API Call Cross-Check (UI Blind Spots)
 
 | Mismatch ID | Type | Severity | Confidence | Frontend Call Site | Backend Target | Mapped Test ID | Details |
 |---|---|---|---|---|---|---|---|
-| `UI-001` | `MISSING_ENDPOINT` | `High` | `High` | `frontend/apiClient.js:13` | None | `T-011` | Calls `POST /api/notes/archive` (404 risk) |
+| `UI-001` | `MISSING_ENDPOINT` | `High` | `High` | `frontend/apiClient.js:13` | None | `T-012` | Calls `POST /api/notes/archive` (404 risk) |
 
 ## Endpoint Contract Details
 

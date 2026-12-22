@@ -5,19 +5,25 @@ All notable changes to `bluapi` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.3.0] - 2026-12-22
+
+### Changed
+- **Honest Lifecycle, Coverage Metrics & Status Aggregation (`SKILL.md`, templates):**
+  - Added `Fully Verified Endpoints (Contract Coverage %)` alongside `Endpoints Tested (%)`, `N/A` scope rules, `overall partial` when any endpoint is `partial`, and stable `T-xxx` ID retention policy.
+  - Expanded GraphQL `errors[].extensions.code` mapping (`INTERNAL_SERVER_ERROR`, `GRAPHQL_VALIDATION_FAILED`, `BAD_REQUEST`, `CONFLICT`, `TOO_MANY_REQUESTS`).
+- **Test Patterns (`api-test-patterns.md`):**
+  - Marked Go router test as an explicit wiring template, made GraphQL self-contained with dynamic setup/cleanup, made Playwright `429`/`500` conditional via `test.skip`, and aligned Node built-in fragment notes with the fixture.
+- **Fixture & Demo Runner (`tests/fixtures/express-sample/`):**
+  - Refactored `notes.api.test.mjs` into 18 order-independent tests (`T-001`..`T-018`) with per-test setup/cleanup and ownership isolation assertions (`GET /api/notes` User B exclusion, `POST /api/notes` `userId` binding, `403` IDOR).
+  - Upgraded `run-demo.mjs` to validate `--mode`, enforce non-execution in `discovery-only`/`crosscheck-only`/`generate-only`, dynamically compute per-endpoint/UI outcomes from real runner output, apply secret redaction, and support `--simulate-fail` and `--simulate-blocked`.
+- **Installer, Validator & CI:**
+  - Fixed `Remove-BluapiBlock` in `scripts/install.ps1` to preserve newlines around mid-file blocks.
+  - Strengthened `tests/validate.py` and `.github/workflows/validate.yml` to verify version sync, test counts, all 4 modes, `PASS`, `FAIL`, and `BLOCKED` paths.
+
 ## [3.2.0] - 2026-12-22
 
 ### Changed
-- **Coverage Definitions, Full Patterns & Honest Evidence:**
-  - Defined official `Test Status` values (`PASS`, `FAIL`, `BLOCKED`, `unverified`, `partial`, `N/A`), `Endpoints Tested (%)` formula, `applicable` rule, `partial` vs `PASS`, `skipped` aggregation, and GraphQL `errors[].extensions.code` mapping in `SKILL.md`, `api-inventory-template.md`, and `report-template.md`.
-  - Added `## Raw Runner Output (Redacted)` to `report-template.md`.
-  - Completed self-contained Python `pytest` + `httpx` (with `client` and `csrf_cookie` fixtures), PHP/Pest, Go, and GraphQL patterns in `api-test-patterns.md`, and split Playwright `405`/`409`/`429`/`500` checks into separate tests.
-- **Installer Hardening (`scripts/install.sh`, `scripts/install.ps1`):**
-  - Rejected non-directory target paths (e.g. regular files) before staging/swap or uninstall.
-  - Preserved leading newlines in user content on block removal and included hidden files during backup/restore in `install.ps1`.
-- **Fixture, Validator & CI:**
-  - Expanded `tests/fixtures/express-sample/tests/api/notes.api.test.mjs` to 17 tests covering all 5 endpoints (`T-001`..`T-017`), removed unread `JWT_SECRET` from `expected-inventory.md`, and upgraded `run-demo.mjs` to write full reports, `Draft`/`Cross-Checked`/`Finalized` inventories, `discovery-only`, and `--simulate-blocked`.
-  - Strengthened `tests/validate.py` (`Test Status` enum, `T-xxx` cross-check, env var source check, mode consistency, `CHANGELOG.md` scan) and `.github/workflows/validate.yml` (`npm ci`, Windows demo, `BLOCKED` path, regular-file target guard, Windows remote mode).
+- Defined official `Test Status` values, `Endpoints Tested (%)`, `Raw Runner Output (Redacted)`, complete Python/PHP/Go/GraphQL examples, regular-file target guard, and hidden-file backup/restore.
 
 ## [3.1.0] - 2026-12-22
 

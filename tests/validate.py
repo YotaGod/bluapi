@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Static QA validation for bluapi v3.2.0 (frontmatter, references, templates, installers, modes, and fixtures)."""
+"""Static QA validation for bluapi v3.3.0 (frontmatter, references, templates, installers, modes, and fixtures)."""
 
 from pathlib import Path
 import re
@@ -10,6 +10,7 @@ SKILL_DIR = ROOT / "skills" / "bluapi"
 SKILL_MD = SKILL_DIR / "SKILL.md"
 README_MD = ROOT / "README.md"
 CHANGELOG_MD = ROOT / "CHANGELOG.md"
+SCENARIO_MD = ROOT / "tests" / "scenarios" / "api-discovery-and-inventory.md"
 INSTALL_SH = ROOT / "scripts" / "install.sh"
 INSTALL_PS1 = ROOT / "scripts" / "install.ps1"
 FIXTURE_DIR = ROOT / "tests" / "fixtures" / "express-sample"
@@ -63,6 +64,12 @@ def validate_skill_and_references() -> list[str]:
         errors.append("SKILL.md metadata must include string 'version' and 'author'")
     elif any(not isinstance(v, str) for v in meta.values()):
         errors.append("SKILL.md metadata values must be strings")
+    else:
+        version = meta["version"]
+        if f"## [{version}]" not in CHANGELOG_MD.read_text(encoding="utf-8"):
+            errors.append(f"CHANGELOG.md missing entry for SKILL.md version {version}")
+        if f"v{version}" not in SCENARIO_MD.read_text(encoding="utf-8"):
+            errors.append(f"Scenario file missing current version v{version}")
 
     for link_match in re.finditer(r"\[[^\]]+\]\(([^)]+)\)", text):
         rel_target = link_match.group(1)
@@ -81,14 +88,14 @@ def validate_skill_and_references() -> list[str]:
             errors.append(f"Forbidden UI/browser instruction in SKILL.md: {forbidden}")
 
     inv_tpl = (SKILL_DIR / "references" / "api-inventory-template.md").read_text(encoding="utf-8")
-    for req_sec in ("## Runtime Context", "## Endpoint Index", "## Frontend API Call Cross-Check", "## Removed / Moved Endpoints"):
+    for req_sec in ("## Runtime Context", "## Endpoint Index", "## Frontend API Call Cross-Check", "## Removed / Moved Endpoints", "Fully Verified Endpoints"):
         if req_sec not in inv_tpl:
-            errors.append(f"api-inventory-template.md missing required section: {req_sec}")
+            errors.append(f"api-inventory-template.md missing required section/metric: {req_sec}")
 
     rep_tpl = (SKILL_DIR / "references" / "report-template.md").read_text(encoding="utf-8")
-    for req_sec in ("## Metadata", "## Endpoint & UI Cross-Check Summary", "## Per-Endpoint Results Matrix", "## Failure & Error Details", "## Raw Runner Output (Redacted)"):
+    for req_sec in ("## Metadata", "## Endpoint & UI Cross-Check Summary", "## Per-Endpoint Results Matrix", "## Failure & Error Details", "## Raw Runner Output (Redacted)", "Fully Verified Endpoints"):
         if req_sec not in rep_tpl:
-            errors.append(f"report-template.md missing required section: {req_sec}")
+            errors.append(f"report-template.md missing required section/metric: {req_sec}")
 
     readme_text = README_MD.read_text(encoding="utf-8")
     for mode in EXPECTED_MODES:
@@ -166,12 +173,15 @@ def validate_fixture_inventory() -> list[str]:
 
     text = inv.read_text(encoding="utf-8")
     test_text = test_file.read_text(encoding="utf-8")
+    actual_test_count = len(re.findall(r"^test\('T-\d{3}\b", test_text, re.MULTILINE))
+    scenario_text = SCENARIO_MD.read_text(encoding="utf-8")
+    if f"{actual_test_count} " not in scenario_text and f"{actual_test_count} order-independent" not in scenario_text:
+        errors.append(f"Scenario test count does not match actual fixture test count ({actual_test_count})")
 
     for req_col in ("Test IDs", "Test Status", "Mapped Test ID", "Severity", "Confidence", "## Runtime Context"):
         if req_col not in text:
             errors.append(f"expected-inventory.md missing required column/section: {req_col}")
 
-    # Validate Test Status values in Endpoint Index table
     ep_section = re.search(r"## Endpoint Index\s*(.*?)\s*## Frontend API Call Cross-Check", text, re.DOTALL)
     if ep_section:
         for line in ep_section.group(1).splitlines():
@@ -183,12 +193,10 @@ def validate_fixture_inventory() -> list[str]:
                 if status_val not in ALLOWED_TEST_STATUSES:
                     errors.append(f"Invalid Test Status '{status_val}' in expected-inventory.md")
 
-    # Validate every T-xxx referenced in expected-inventory.md exists in notes.api.test.mjs
     for tid in set(re.findall(r"T-\d{3}", text)):
         if tid not in test_text:
             errors.append(f"Test ID '{tid}' in expected-inventory.md not found in notes.api.test.mjs")
 
-    # Validate Required Environment Variables actually appear in fixture source
     env_match = re.search(r"\*\*Required Environment Variables:\*\*\s*([^\n]+)", text)
     if env_match:
         src_combined = "\n".join(p.read_text(encoding="utf-8") for p in (FIXTURE_DIR / "src").rglob("*.js"))
@@ -221,7 +229,7 @@ def main() -> int:
             print(f"[FAIL] {err}", file=sys.stderr)
         return 1
 
-    print("[OK] SKILL.md frontmatter, references, templates, and execution modes valid")
+    print("[OK] SKILL.md frontmatter, version sync, references, templates & modes valid")
     print("[OK] No stale private-repo claims or legacy .bluapi/ paths")
     print("[OK] install.sh and install.ps1 FILES match skills/bluapi")
     print("[OK] Express + frontend fixture expected-inventory.md, Test IDs, env vars & citations verified")

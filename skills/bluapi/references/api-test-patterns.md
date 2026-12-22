@@ -99,16 +99,19 @@ test.describe('Notes API', () => {
     expect(res.status()).toBe(409);
   });
 
-  test('429 Rate Limit (when applicable)', async () => {
-    // Only run if rate limiter is verified in source contract
+const HAS_RATE_LIMIT = process.env.BLUAPI_HAS_RATE_LIMIT === '1';
+const HAS_500_PATH = process.env.BLUAPI_HAS_500_PATH === '1';
+
+  test('429 Rate Limit (conditional — only when verified in contract)', async () => {
+    test.skip(!HAS_RATE_LIMIT, 'Skipped: no rate limiter verified in backend contract');
     const responses = await Promise.all(
       Array.from({ length: 20 }, () => api.post('/api/auth/login', { data: { email: 'x', password: 'y' } }))
     );
     expect(responses.some((r) => r.status() === 429)).toBe(true);
   });
 
-  test('500 Dependency Failure (when applicable)', async () => {
-    // Only run if explicit 500 error path is verified in source contract
+  test('500 Dependency Failure (conditional — only when verified in contract)', async () => {
+    test.skip(!HAS_500_PATH, 'Skipped: no explicit 500 path verified in backend contract');
     const res = await api.get('/api/health?simulateError=true');
     expect(res.status()).toBe(500);
   });
@@ -128,7 +131,7 @@ test.describe('Notes API', () => {
 
 ## 4. Node Built-In Runner (`node --test`), Vitest & Jest + `supertest`
 
-- **Node Built-In (`node --test`):** Zero external test dependencies:
+- **Node Built-In (`node --test` — Minimal Fragment):** Zero external test dependencies; see `tests/fixtures/express-sample/tests/api/notes.api.test.mjs` for a complete 17-case suite:
 
 ```js
 import test from 'node:test';
@@ -218,8 +221,10 @@ it('enforces 401 unauthenticated and 403 IDOR on DELETE /api/notes/{id}', functi
 });
 ```
 
-### Go (`tests/api/notes_api_test.go`)
+### Go (`tests/api/notes_api_test.go` — Router Wiring Template)
 Run with: `go test -v ./tests/api/...`
+
+> **Note:** Wire your project's actual `router` (`http.Handler`) into `httptest.NewServer` or `router.ServeHTTP(rec, req)`; never assert against a dummy stub handler.
 
 ```go
 package api_test
@@ -228,15 +233,19 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	// "yourmodule/internal/router" // import actual app router
 )
 
 func TestNotesUnauthenticated(t *testing.T) {
+	// appHandler := router.New()
+	var appHandler http.Handler // replace with actual app router before running
+	if appHandler == nil {
+		t.Skip("wire actual project router before executing")
+	}
+
 	req := httptest.NewRequest(http.MethodGet, "/api/notes", nil)
 	rec := httptest.NewRecorder()
-	// Replace with project's actual router handler: router.ServeHTTP(rec, req)
-	http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusUnauthorized)
-	}).ServeHTTP(rec, req)
+	appHandler.ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("expected 401, got %d", rec.Code)
@@ -244,37 +253,87 @@ func TestNotesUnauthenticated(t *testing.T) {
 }
 ```
 
-### GraphQL (`POST /graphql` — Query, Mutation & HTTP 200 Error Codes)
+### GraphQL (`POST /graphql` — Self-Contained Query, Mutation & Error Extensions)
 
 ```ts
-import { test, expect, request as pwRequest } from '@playwright/test';
+import { test, expect, request as pwRequest, APIRequestContext } from '@playwright/test';
 
 const BASE_URL = process.env.API_BASE_URL || 'http://127.0.0.1:4000';
 
-test('GraphQL query & mutation error extensions on HTTP 200', async () => {
-  const api = await pwRequest.newContext({ baseURL: BASE_URL });
+test.describe('GraphQL Notes API', () => {
+  let api: APIRequestContext;
+  let tokenA = '';
+  let tokenB = '';
+  let noteId = '';
+  const suffix = Date.now();
 
-  // Query without auth -> HTTP 200 with UNAUTHENTICATED extension code
-  const qRes = await api.post('/graphql', {
-    data: { query: `query { myNotes { id title } }` },
+  test.beforeAll(async () => {
+    api = await pwRequest.newContext({ baseURL: BASE_URL });
+    const regA = await api.post('/graphql', {
+      data: {
+        query: `mutation Reg($email: String!, $pw: String!) { register(email: $email, password: $pw) { token } }`,
+        variables: { email: `gql_a_${suffix}@example.com`, pw: 'StrongPassword123!' },
+      },
+    });
+    tokenA = (await regA.json()).data.register.token;
+
+    const regB = await api.post('/graphql', {
+      data: {
+        query: `mutation Reg($email: String!, $pw: String!) { register(email: $email, password: $pw) { token } }`,
+        variables: { email: `gql_b_${suffix}@example.com`, pw: 'StrongPassword123!' },
+      },
+    });
+    tokenB = (await regB.json()).data.register.token;
+
+    const createRes = await api.post('/graphql', {
+      headers: { Authorization: `Bearer ${tokenA}` },
+      data: {
+        query: `mutation Create($title: String!) { createNote(title: $title) { id title } }`,
+        variables: { title: `GQL Note ${suffix}` },
+      },
+    });
+    noteId = (await createRes.json()).data.createNote.id;
   });
-  expect(qRes.status()).toBe(200);
-  const qBody = await qRes.json();
-  expect(qBody.errors?.[0]?.extensions?.code).toBe('UNAUTHENTICATED');
 
-  // Mutation by non-owner -> HTTP 200 with FORBIDDEN extension code
-  const mRes = await api.post('/graphql', {
-    headers: { Authorization: `Bearer ${process.env.TEST_USER_B_TOKEN}` },
-    data: {
-      query: `mutation DeleteNote($id: ID!) { deleteNote(id: $id) }`,
-      variables: { id: 'note-owned-by-user-a' },
-    },
+  test('Happy path query & unauthenticated error extension on HTTP 200', async () => {
+    const okRes = await api.post('/graphql', {
+      headers: { Authorization: `Bearer ${tokenA}` },
+      data: { query: `query { myNotes { id title } }` },
+    });
+    expect(okRes.status()).toBe(200);
+    expect((await okRes.json()).data.myNotes.some((n: { id: string }) => n.id === noteId)).toBe(true);
+
+    const unauthRes = await api.post('/graphql', {
+      data: { query: `query { myNotes { id } }` },
+    });
+    expect(unauthRes.status()).toBe(200);
+    expect((await unauthRes.json()).errors?.[0]?.extensions?.code).toBe('UNAUTHENTICATED');
   });
-  expect(mRes.status()).toBe(200);
-  const mBody = await mRes.json();
-  expect(mBody.errors?.[0]?.extensions?.code).toBe('FORBIDDEN');
 
-  await api.dispose();
+  test('IDOR mutation returns FORBIDDEN extension code on HTTP 200', async () => {
+    const idorRes = await api.post('/graphql', {
+      headers: { Authorization: `Bearer ${tokenB}` },
+      data: {
+        query: `mutation DeleteNote($id: ID!) { deleteNote(id: $id) }`,
+        variables: { id: noteId },
+      },
+    });
+    expect(idorRes.status()).toBe(200);
+    expect((await idorRes.json()).errors?.[0]?.extensions?.code).toBe('FORBIDDEN');
+  });
+
+  test.afterAll(async () => {
+    if (noteId && tokenA) {
+      await api.post('/graphql', {
+        headers: { Authorization: `Bearer ${tokenA}` },
+        data: {
+          query: `mutation DeleteNote($id: ID!) { deleteNote(id: $id) }`,
+          variables: { id: noteId },
+        },
+      });
+    }
+    await api.dispose();
+  });
 });
 ```
 
