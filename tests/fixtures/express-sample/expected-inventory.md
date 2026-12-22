@@ -8,8 +8,8 @@
 - **Framework:** Express.js (`package.json:9`)
 - **Expected Base URL / Port:** `http://127.0.0.1:3000` (`src/app.js:11`, `.env.example:1`)
 - **Start Command:** `npm start` -> `node src/app.js` (`package.json:6`)
-- **Required Environment Variables:** `PORT`, `JWT_SECRET` (`.env.example:1-2`)
-- **Discovery Timestamp:** 2026-12-22 10:15:00 +07:00
+- **Required Environment Variables:** `PORT` (`src/app.js:11`, `.env.example:1`)
+- **Discovery Timestamp:** 2026-12-22 10:30:00 +07:00
 - **Codebase Map Used:** `manual scan`
 
 ## Summary
@@ -22,20 +22,20 @@
 ## Endpoint Index
 
 | ID | Method | Full Path | Auth | Ownership / Role | Status Codes | Test IDs | Test Status | Source |
-|----|--------|-----------|------|------------------|--------------|----------|-------------|--------|
-| `EP-001` | `POST` | `/api/auth/register` | Public | None | `201`, `400`, `409` | `before` | `PASS` | `src/routes/auth.js:5` |
-| `EP-002` | `POST` | `/api/auth/login` | Public | None | `200`, `401` | `before` | `PASS` | `src/routes/auth.js:18` |
-| `EP-003` | `GET` | `/api/notes` | Bearer JWT | Filtered to `req.user.id` | `200`, `401` | — | `unverified` | `src/routes/notes.js:9` |
-| `EP-004` | `POST` | `/api/notes` | Bearer JWT | Bound to `req.user.id` | `201`, `400`, `401` | `T-001..T-002` | `PASS` | `src/routes/notes.js:14` |
-| `EP-005` | `DELETE` | `/api/notes/:id` | Bearer JWT | Owner (`existing.userId === req.user.id`) | `204`, `401`, `403`, `404` | `T-004..T-006` | `PASS` | `src/routes/notes.js:24` |
+|---|---|---|---|---|---|---|---|---|
+| `EP-001` | `POST` | `/api/auth/register` | Public | None | `201`, `400`, `409` | `T-001..T-003` | `PASS` | `src/routes/auth.js:5` |
+| `EP-002` | `POST` | `/api/auth/login` | Public | None | `200`, `401` | `T-004..T-005` | `PASS` | `src/routes/auth.js:18` |
+| `EP-003` | `GET` | `/api/notes` | Bearer JWT | Filtered to `req.user.id` | `200`, `401` | `T-006..T-007` | `PASS` | `src/routes/notes.js:9` |
+| `EP-004` | `POST` | `/api/notes` | Bearer JWT | Bound to `req.user.id` | `201`, `400`, `401` | `T-008..T-011` | `PASS` | `src/routes/notes.js:14` |
+| `EP-005` | `DELETE` | `/api/notes/:id` | Bearer JWT | Owner (`existing.userId === req.user.id`) | `204`, `401`, `403`, `404` | `T-013..T-016` | `PASS` | `src/routes/notes.js:24` |
 
 ## Frontend API Call Cross-Check (UI Blind Spots)
 
 | Mismatch ID | Type | Severity | Confidence | Frontend Call Site | Backend Target | Mapped Test ID | Details |
 |---|---|---|---|---|---|---|---|
-| `UI-001` | `MISSING_ENDPOINT` | `High` | `High` | `frontend/apiClient.js:13` (`POST /api/notes/archive`) | None | `T-003` | Endpoint not registered in `src/app.js:9` / `src/routes/notes.js` (404 risk) |
-| `UI-002` | `PAYLOAD_MISMATCH` | `High` | `High` | `frontend/apiClient.js:22` (`POST /api/notes`) | `src/routes/notes.js:14` | `T-002` | Sends `{ text }` instead of required `{ title }` (`src/routes/notes.js:16`, 400 risk) |
-| `UI-003` | `AUTH_MISMATCH` | `High` | `High` | `frontend/apiClient.js:31-33` (`DELETE /api/notes/:id`) | `src/routes/notes.js:24` | `T-004` | Omits `Authorization: Bearer` header required by `src/routes/notes.js:7` (401 risk) |
+| `UI-001` | `MISSING_ENDPOINT` | `High` | `High` | `frontend/apiClient.js:13` (`POST /api/notes/archive`) | None | `T-012` | Endpoint not registered in `src/app.js:9` / `src/routes/notes.js` (404 risk) |
+| `UI-002` | `PAYLOAD_MISMATCH` | `High` | `High` | `frontend/apiClient.js:22` (`POST /api/notes`) | `src/routes/notes.js:14` | `T-010` | Sends `{ text }` instead of required `{ title }` (`src/routes/notes.js:16`, 400 risk) |
+| `UI-003` | `AUTH_MISMATCH` | `High` | `High` | `frontend/apiClient.js:31-33` (`DELETE /api/notes/:id`) | `src/routes/notes.js:24` | `T-013` | Omits `Authorization: Bearer` header required by `src/routes/notes.js:7` (401 risk) |
 
 ---
 

@@ -191,6 +191,11 @@ install_to_target() {
   local target_dir="$1"
   echo "Installing bluapi -> $target_dir"
 
+  if [[ -e "$target_dir" && ! -d "$target_dir" ]] || [[ -L "$target_dir" && ! -d "$target_dir" ]]; then
+    echo "Error: Target '$target_dir' exists and is not a directory." >&2
+    return 1
+  fi
+
   if is_bluapi_owned_dir "$target_dir" && [[ "$UPGRADE" == false ]]; then
     echo "  [skip] $target_dir/SKILL.md already exists (use --upgrade to overwrite)"
     return 0
@@ -246,6 +251,11 @@ install_to_target() {
 uninstall_target() {
   local target_dir="$1"
   echo "Uninstalling bluapi -> $target_dir"
+
+  if [[ -e "$target_dir" && ! -d "$target_dir" ]] || [[ -L "$target_dir" && ! -d "$target_dir" ]]; then
+    echo "Error: Refusing to remove '$target_dir' because it is not a directory." >&2
+    return 1
+  fi
 
   if [[ ! -d "$target_dir" ]]; then
     echo "  [skip] $target_dir does not exist"

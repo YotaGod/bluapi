@@ -6,24 +6,24 @@ Use these patterns in **Stage 4 (Test Planning & Generation)** and **Stage 5 (Li
 
 ## 1. Runner Detection, Hygiene & Guardrails
 
-1. **Runner Detection:** Detect and reuse the project's existing runner (`@playwright/test`, `vitest`, `jest`, `pytest`, `phpunit`/`pest`, `go test`, or Node's built-in `node --test`). If a required test dependency is missing, check whether an existing built-in runner (e.g., `node --test` + `fetch`, Python `unittest`) can be used without installing packages; if you add a test dependency, record it in the report.
+1. **Runner Detection:** Detect and reuse the project's existing runner (`@playwright/test`, `vitest`, `jest`, `pytest`, `phpunit`/`pest`, `go test`, or Node's built-in `node --test`). If a required test dependency is missing, check whether an existing built-in runner (`node --test` + `fetch`, Python `unittest`) can be used without installing packages; if you add a test dependency, record it in the report.
 2. **Never Edit App Source to Pass Tests:** Never alter backend source code just to make a failing API test pass; report the failure with `file:line`.
 3. **Anti-Production & DB Safety:** Never run mutating tests against production URLs/DBs, and never run migrations or destructive seeds without explicit user permission.
 4. **Isolation & Cleanup:** Create shared fixtures/resources in `beforeAll` (never rely on test execution order), use unique per-run IDs (`Date.now()` / `uuid4()`), clean up in `afterAll`, and record any uncleaned data.
-5. **Secret Redaction:** Redact `Authorization`, passwords, API keys, and cookies (`Bearer ***REDACTED***`) in logs and reports.
+5. **Secret Redaction:** Redact `Authorization`, passwords, API keys, and cookies (`Bearer ***REDACTED***`) in logs, `Raw Runner Output`, and reports.
 
 ---
 
 ## 2. Negative, Edge-Case & Auth Scenarios
 
 Include all scenarios applicable to the verified contract:
-- **400 / 422 Validation:** Empty body, missing required field, wrong type, boundary min/max (e.g., `password: "short"` or `limit: -1`), invalid enum (`role: "super"`)
+- **400 / 422 Validation:** Empty body, missing required field, wrong type, boundary min/max, invalid enum
 - **Malformed JSON & Content-Type:** Raw invalid JSON (`"{bad"`) -> `400`; `Content-Type: text/plain` on JSON endpoint -> `400`/`415`
 - **401 Unauthenticated:** Missing `Authorization`, malformed `Bearer invalid`, expired JWT
 - **403 Forbidden / IDOR:** User B accessing/modifying User A's resource; non-admin calling admin route
 - **404 Not Found:** Valid-format non-existent ID (`00000000-0000-0000-0000-000000000000` or `999999`)
 - **405 / 409 / 429 / 500:** Unsupported method (`405`), duplicate resource (`409`), rate limit burst (`429`), unhandled dependency failure (`500` when present in contract)
-- **Auth Variants:** API key (`x-api-key: <key>`), Cookie + CSRF (`Cookie` + `X-CSRF-Token`), `multipart/form-data` file upload
+- **Auth Variants:** API key (`x-api-key`), Cookie + CSRF (`Cookie` + `X-CSRF-Token`), `multipart/form-data` file upload
 
 ---
 
@@ -87,9 +87,30 @@ test.describe('Notes API', () => {
     expect(idor.status()).toBe(403);
   });
 
-  test('405 / 409 / 429 / 500 contract checks (when applicable)', async () => {
-    const methodNotAllowed = await api.put('/api/auth/login', { data: {} });
-    expect([404, 405]).toContain(methodNotAllowed.status());
+  test('405 Method Not Allowed (when applicable)', async () => {
+    const res = await api.put('/api/auth/login', { data: {} });
+    expect([404, 405]).toContain(res.status());
+  });
+
+  test('409 Conflict on duplicate registration (when applicable)', async () => {
+    const res = await api.post('/api/auth/register', {
+      data: { email: `a_${suffix}@example.com`, password: 'StrongPassword123!' },
+    });
+    expect(res.status()).toBe(409);
+  });
+
+  test('429 Rate Limit (when applicable)', async () => {
+    // Only run if rate limiter is verified in source contract
+    const responses = await Promise.all(
+      Array.from({ length: 20 }, () => api.post('/api/auth/login', { data: { email: 'x', password: 'y' } }))
+    );
+    expect(responses.some((r) => r.status() === 429)).toBe(true);
+  });
+
+  test('500 Dependency Failure (when applicable)', async () => {
+    // Only run if explicit 500 error path is verified in source contract
+    const res = await api.get('/api/health?simulateError=true');
+    expect(res.status()).toBe(500);
   });
 
   test.afterAll(async () => {
@@ -107,7 +128,7 @@ test.describe('Notes API', () => {
 
 ## 4. Node Built-In Runner (`node --test`), Vitest & Jest + `supertest`
 
-- **Node Built-In (`node --test`):** Zero external test dependencies; ideal fallback for Node projects:
+- **Node Built-In (`node --test`):** Zero external test dependencies:
 
 ```js
 import test from 'node:test';
@@ -129,32 +150,138 @@ test('POST /api/notes -> 401 without token', async () => {
 
 ---
 
-## 5. Python (`pytest` + `httpx`), PHP (`phpunit`/`pest`), Go (`go test`) & GraphQL
+## 5. Complete Python `pytest` + `httpx` Example (`tests/api/test_api_notes.py`)
 
-- **Python (`pytest tests/api -v`):**
-  - Boundary/enum/multipart/cookie+CSRF:
+Run with: `pytest tests/api -v`
 
 ```python
-def test_multipart_and_csrf(client, csrf_cookie):
+import os
+import httpx
+import pytest
+
+BASE_URL = os.getenv("API_BASE_URL", "http://127.0.0.1:8000")
+API_KEY = os.getenv("TEST_API_KEY", "test-api-key")
+
+
+@pytest.fixture(scope="module")
+def client():
+    with httpx.Client(base_url=BASE_URL, timeout=10.0) as c:
+        yield c
+
+
+@pytest.fixture(scope="module")
+def csrf_cookie(client: httpx.Client):
+    res = client.get("/api/auth/csrf")
+    assert res.status_code == 200
+    return {
+        "cookies": res.cookies,
+        "token": res.json().get("csrfToken", ""),
+    }
+
+
+def test_unauthenticated_returns_401(client: httpx.Client):
+    res = client.get("/api/notes")
+    assert res.status_code == 401
+
+
+def test_multipart_with_csrf_and_api_key(client: httpx.Client, csrf_cookie: dict):
     res = client.post(
         "/api/upload",
         cookies=csrf_cookie["cookies"],
-        headers={"X-CSRF-Token": csrf_cookie["token"], "x-api-key": "test-key"},
+        headers={"X-CSRF-Token": csrf_cookie["token"], "x-api-key": API_KEY},
         files={"file": ("note.txt", b"hello", "text/plain")},
     )
     assert res.status_code in (200, 201)
 ```
 
-- **PHP (Laravel PHPUnit / Pest):** `php artisan test --filter=Api`
-- **Go (`go test -v ./tests/api/...`):** `httptest.NewRequest` / `net/http` client against test server.
-- **GraphQL (`POST /graphql`):** GraphQL servers often return **HTTP `200`** with an `errors` array; assert `body.errors?.[0]?.extensions?.code` (e.g., `UNAUTHENTICATED`, `FORBIDDEN`, `BAD_USER_INPUT`).
+---
+
+## 6. Complete PHP (Laravel PHPUnit / Pest), Go (`go test`) & GraphQL Examples
+
+### PHP (Laravel Pest — `tests/Feature/ApiNotesTest.php`)
+Run with: `php artisan test --filter=ApiNotesTest`
+
+```php
+<?php
+
+use App\Models\Note;
+use App\Models\User;
+
+it('enforces 401 unauthenticated and 403 IDOR on DELETE /api/notes/{id}', function () {
+    $owner = User::factory()->create();
+    $other = User::factory()->create();
+    $note = Note::factory()->create(['user_id' => $owner->id]);
+
+    $this->deleteJson("/api/notes/{$note->id}")->assertUnauthorized();
+    $this->actingAs($other)->deleteJson("/api/notes/{$note->id}")->assertForbidden();
+    $this->actingAs($owner)->deleteJson("/api/notes/{$note->id}")->assertNoContent();
+});
+```
+
+### Go (`tests/api/notes_api_test.go`)
+Run with: `go test -v ./tests/api/...`
+
+```go
+package api_test
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"testing"
+)
+
+func TestNotesUnauthenticated(t *testing.T) {
+	req := httptest.NewRequest(http.MethodGet, "/api/notes", nil)
+	rec := httptest.NewRecorder()
+	// Replace with project's actual router handler: router.ServeHTTP(rec, req)
+	http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+	}).ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401, got %d", rec.Code)
+	}
+}
+```
+
+### GraphQL (`POST /graphql` — Query, Mutation & HTTP 200 Error Codes)
+
+```ts
+import { test, expect, request as pwRequest } from '@playwright/test';
+
+const BASE_URL = process.env.API_BASE_URL || 'http://127.0.0.1:4000';
+
+test('GraphQL query & mutation error extensions on HTTP 200', async () => {
+  const api = await pwRequest.newContext({ baseURL: BASE_URL });
+
+  // Query without auth -> HTTP 200 with UNAUTHENTICATED extension code
+  const qRes = await api.post('/graphql', {
+    data: { query: `query { myNotes { id title } }` },
+  });
+  expect(qRes.status()).toBe(200);
+  const qBody = await qRes.json();
+  expect(qBody.errors?.[0]?.extensions?.code).toBe('UNAUTHENTICATED');
+
+  // Mutation by non-owner -> HTTP 200 with FORBIDDEN extension code
+  const mRes = await api.post('/graphql', {
+    headers: { Authorization: `Bearer ${process.env.TEST_USER_B_TOKEN}` },
+    data: {
+      query: `mutation DeleteNote($id: ID!) { deleteNote(id: $id) }`,
+      variables: { id: 'note-owned-by-user-a' },
+    },
+  });
+  expect(mRes.status()).toBe(200);
+  const mBody = await mRes.json();
+  expect(mBody.errors?.[0]?.extensions?.code).toBe('FORBIDDEN');
+
+  await api.dispose();
+});
+```
 
 ---
 
-## 6. Cross-Platform Server Lifecycle (Stage 5)
+## 7. Cross-Platform Server Lifecycle (Stage 5)
 
 1. Check if the target port is already in use before spawning a server; if occupied by an unrelated process, fail cleanly and report `BLOCKED`.
 2. Start the server in the background, capture stdout/stderr to a temp log, and poll a verified health/root endpoint with a timeout (e.g. 15–30s).
-3. Track the server PID; after tests finish (even on failure), terminate the server and its child processes:
-   - **Linux / macOS:** `kill -TERM -$PGID` (or `kill $PID`).
-   - **Windows (PowerShell):** `Stop-Process -Id $Proc.Id -Force` / `taskkill /PID $($Proc.Id) /T /F` so child Node/Python processes do not linger.
+3. Track the server PID; after tests finish (even on failure), terminate the server and its child processes (`kill -TERM -$PGID` on Linux/macOS; `taskkill /PID <pid> /T /F` on Windows).

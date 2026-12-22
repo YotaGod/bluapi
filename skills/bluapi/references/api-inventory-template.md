@@ -6,9 +6,16 @@ Write the verified API inventory to:
 blu-result/bluapi/api-inventory.md
 ```
 
-**Lifecycle & Stable ID Rules:**
+**Lifecycle, Status & Coverage Rules:**
 1. Update `Inventory Status` across stages: `Draft` (after Stage 2) -> `Cross-Checked` (after Stage 3) -> `Finalized` (after Stage 5 `full-run`).
-2. Preserve existing `EP-xxx` IDs for matching `method + full path` (or GraphQL operation). Move deleted or relocated endpoints to `Removed / Moved Endpoints` instead of reusing their IDs.
+2. **Valid `Test Status` Values:** `PASS` | `FAIL` | `BLOCKED` | `unverified` | `partial` | `N/A`.
+   - `PASS`: All applicable test cases for the endpoint executed and passed.
+   - `partial`: Happy path (or subset) passed, but one or more applicable negative/auth cases were skipped or not yet written.
+   - `FAIL`: One or more executed cases failed.
+   - `BLOCKED`: `0` cases executed for the endpoint due to server/runner blocker.
+   - `unverified`: Not yet executed (e.g., in `discovery-only` / `crosscheck-only` / `generate-only`).
+3. **Endpoints Tested (%):** `(endpoints with >= 1 executed test case / total endpoints in scope) * 100`.
+4. **Stable ID Policy:** Preserve existing `EP-xxx` IDs for matching `method + full path` (or GraphQL operation). Move deleted or relocated endpoints to `Removed / Moved Endpoints` instead of reusing their IDs.
 
 ---
 
@@ -23,7 +30,7 @@ blu-result/bluapi/api-inventory.md
 - **Framework:** <Express.js | NestJS | Next.js | FastAPI | Django | Laravel | Rails | Go | Spring | ASP.NET | GraphQL>
 - **Expected Base URL / Port:** <http://127.0.0.1:3000> (`<file:line>` or `"unverified"`)
 - **Start Command:** `<command>` (`<file:line>` or `"unverified"`)
-- **Required Environment Variables:** `<var1, var2>` (`<.env.example:line>` or `"unverified"`)
+- **Required Environment Variables:** `<only env vars actually read in source>` (`<file:line>` or `"None"`)
 - **Discovery Timestamp:** <YYYY-MM-DD HH:MM:SS TZ>
 - **Codebase Map Used:** `<blu-result/bluarc/codebase-map.md | .agents/codebase-map.md | manual scan>`
 
@@ -37,29 +44,29 @@ blu-result/bluapi/api-inventory.md
 ## Endpoint Index
 
 | ID | Method | Full Path | Auth | Ownership / Role | Status Codes | Test IDs | Test Status | Source |
-|----|--------|-----------|------|------------------|--------------|----------|-------------|--------|
-| `EP-001` | `POST` | `/api/auth/register` | Public | None | `201`, `400` | `T-001..T-002` | `PASS` | `src/routes/auth.js:4` |
-| `EP-002` | `DELETE` | `/api/notes/:id` | Bearer JWT | Owner (`userId === req.user.id`) | `204`, `401`, `403`, `404` | `T-003..T-006` | `FAIL` | `src/routes/notes.js:24` |
+|---|---|---|---|---|---|---|---|---|
+| `EP-001` | `POST` | `/api/auth/register` | Public | None | `201`, `400`, `409` | `T-001..T-003` | `PASS` | `src/routes/auth.js:5` |
+| `EP-005` | `DELETE` | `/api/notes/:id` | Bearer JWT | Owner (`existing.userId === req.user.id`) | `204`, `401`, `403`, `404` | `T-012..T-015` | `PASS` | `src/routes/notes.js:24` |
 
 ## Frontend API Call Cross-Check (UI Blind Spots)
 
 | Mismatch ID | Type | Severity | Confidence | Frontend Call Site | Backend Target | Mapped Test ID | Details |
 |---|---|---|---|---|---|---|---|
-| `UI-001` | `MISSING_ENDPOINT` | `High` | `High` | `frontend/apiClient.js:13` | None | `T-007` | Calls `POST /api/notes/archive` (404 risk) |
-| `UI-002` | `UNVERIFIED_CALL` | `Info` | `Low` | `frontend/dynamic.js:8` | `unverified` | — | Computed URL via proxy/BFF config |
+| `UI-001` | `MISSING_ENDPOINT` | `High` | `High` | `frontend/apiClient.js:13` | None | `T-011` | Calls `POST /api/notes/archive` (404 risk) |
 
 ## Endpoint Contract Details
 
 ### `EP-001` — `POST /api/auth/register`
-- **Source:** `src/app.js:8` -> `src/routes/auth.js:4`
+- **Source:** `src/app.js:8` -> `src/routes/auth.js:5`
 - **Auth:** Public
 - **Authorization / Ownership:** None
 - **Request Contract:**
-  - Body: `email` (`string`, required), `password` (`string`, required, min 8 chars) — `src/routes/auth.js:6`
+  - Body: `email` (`string`, required), `password` (`string`, required, min 8 chars) — `src/routes/auth.js:7`
 - **Response Contract:**
-  - `201`: `{ id, email }` — `src/routes/auth.js:9`
-  - `400`: `{ error }` — `src/routes/auth.js:7`
+  - `201`: `{ id, email }` — `src/routes/auth.js:15`
+  - `400`: `{ error }` — `src/routes/auth.js:8`
+  - `409`: `{ error }` — `src/routes/auth.js:11`
 
 ## Removed / Moved Endpoints
-- None (or list retired `EP-xxx` IDs with reason so IDs are never recycled).
+- None
 ```

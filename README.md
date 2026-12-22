@@ -64,20 +64,27 @@ irm https://raw.githubusercontent.com/YotaGod/bluapi/main/scripts/install.ps1 | 
 
 ### From a Local Clone
 
-```bash
-git clone https://github.com/YotaGod/bluapi.git
-cd bluapi
+When installing into a project (`--scope project`), run the installer from **your target project's root directory** (or pass `--target <dir>` / `-Target <dir>`):
 
-./scripts/install.sh --scope project --agent all --dry-run
-./scripts/install.sh --scope project --agent codex
-./scripts/install.sh --scope project --agent opencode
-./scripts/install.sh --scope global --upgrade
+```bash
+# 1. Clone bluapi once
+git clone https://github.com/YotaGod/bluapi.git /tmp/bluapi
+
+# 2. Run from your target project root
+cd /path/to/your-target-project
+/tmp/bluapi/scripts/install.sh --scope project --agent all --dry-run
+/tmp/bluapi/scripts/install.sh --scope project --agent codex
+/tmp/bluapi/scripts/install.sh --scope project --agent opencode
+
+# Or install directly into a specific directory from anywhere
+/tmp/bluapi/scripts/install.sh --target /path/to/your-target-project/.codex/skills/bluapi
 ```
 
 ```powershell
-.\scripts\install.ps1 -Scope project -Agent all -DryRun
-.\scripts\install.ps1 -Scope project -Agent universal
-.\scripts\install.ps1 -Scope global -Upgrade
+# Windows (PowerShell) — run from your target project root
+cd C:\path\to\your-target-project
+C:\path\to\bluapi\scripts\install.ps1 -Scope project -Agent all -DryRun
+C:\path\to\bluapi\scripts\install.ps1 -Scope project -Agent universal
 ```
 
 ---
@@ -85,21 +92,21 @@ cd bluapi
 ## Uninstall
 
 ```bash
-# Linux / macOS
-./scripts/install.sh --scope project --agent all --uninstall
+# Linux / macOS (from target project root for --scope project)
+/path/to/bluapi/scripts/install.sh --scope project --agent all --uninstall
 ```
 
 ```powershell
 # Windows (PowerShell)
-.\scripts\install.ps1 -Scope project -Agent all -Uninstall
+C:\path\to\bluapi\scripts\install.ps1 -Scope project -Agent all -Uninstall
 ```
 
 ---
 
 ## Troubleshooting
 
-- **Ownership Guard on Target Directory:** Both installers verify that an existing non-empty target directory contains `SKILL.md` with `name: bluapi` before upgrading or uninstalling, refusing to modify or delete foreign directories.
-- **Failed Download Rollback:** Downloads are staged in a temporary directory and verified before swapping; upgrades back up the existing skill directory and restore it on failure.
+- **Ownership & Type Guard:** Both installers refuse to overwrite or delete a non-directory path (e.g. a regular file) or a non-empty directory that does not contain `SKILL.md` with `name: bluapi`.
+- **Failed Download Rollback:** Downloads are staged in a temporary directory and verified before swapping; upgrades back up the existing skill directory (including hidden files) and restore it on failure.
 - **Multi-Agent `AGENTS.md` Sync:** Installing `codex` then `opencode` lists both paths in `AGENTS.md`; uninstalling one preserves the remaining path, and stale blocks are removed automatically.
 
 ---

@@ -106,7 +106,7 @@ function Remove-BluapiBlock {
     }
 
     $HasCreatedMarker = $Raw -match [regex]::Escape("<!-- bluapi:created -->")
-    $Updated = [regex]::Replace($Raw, "(?s)\r?\n?<!-- bluapi:start -->.*?<!-- bluapi:end -->\r?\n?", "`n")
+    $Updated = [regex]::Replace($Raw, "(?s)\r?\n?<!-- bluapi:start -->.*?<!-- bluapi:end -->(\r?\n)?", "")
 
     if ($HasCreatedMarker -and [string]::IsNullOrWhiteSpace($Updated)) {
         Remove-Item -Path $AbsPath -Force
@@ -114,7 +114,7 @@ function Remove-BluapiBlock {
         return
     }
 
-    Write-PreservingEncoding -FilePath $AbsPath -Content ($Updated.TrimStart("`r", "`n"))
+    Write-PreservingEncoding -FilePath $AbsPath -Content $Updated
     Write-Output "  [ok] removed bluapi block from $FilePath"
 }
 
@@ -192,6 +192,9 @@ function Test-DirHasEntries {
 if ($Uninstall) {
     foreach ($TargetDir in $Targets) {
         Write-Output "Uninstalling bluapi -> $TargetDir"
+        if ((Test-Path $TargetDir) -and (-not (Test-Path $TargetDir -PathType Container))) {
+            throw "Refusing to remove '$TargetDir' because it is not a directory."
+        }
         if (-not (Test-Path $TargetDir)) {
             Write-Output "  [skip] $TargetDir does not exist"
             continue
@@ -224,6 +227,10 @@ if ($Uninstall) {
 
 foreach ($TargetDir in $Targets) {
     Write-Output "Installing bluapi -> $TargetDir"
+
+    if ((Test-Path $TargetDir) -and (-not (Test-Path $TargetDir -PathType Container))) {
+        throw "Target '$TargetDir' exists and is not a directory."
+    }
 
     if ((Test-BluapiOwnedDir -Dir $TargetDir) -and (-not $Upgrade)) {
         Write-Output "  [skip] $TargetDir\SKILL.md already exists (use -Upgrade to overwrite)"
@@ -274,18 +281,18 @@ foreach ($TargetDir in $Targets) {
         $HadExisting = Test-Path $TargetDir
         if ($HadExisting) {
             New-Item -ItemType Directory -Path $BackupDir -Force | Out-Null
-            Copy-Item -Path (Join-Path $TargetDir "*") -Destination $BackupDir -Recurse -Force
+            Get-ChildItem -Path $TargetDir -Force | Copy-Item -Destination $BackupDir -Recurse -Force
             Remove-Item -Path $TargetDir -Recurse -Force
         }
 
         try {
             New-Item -ItemType Directory -Path $TargetDir -Force | Out-Null
-            Copy-Item -Path (Join-Path $StagingDir "*") -Destination $TargetDir -Recurse -Force
+            Get-ChildItem -Path $StagingDir -Force | Copy-Item -Destination $TargetDir -Recurse -Force
         } catch {
             if (Test-Path $TargetDir) { Remove-Item -Path $TargetDir -Recurse -Force -ErrorAction SilentlyContinue }
             if ($HadExisting -and (Test-Path $BackupDir)) {
                 New-Item -ItemType Directory -Path $TargetDir -Force | Out-Null
-                Copy-Item -Path (Join-Path $BackupDir "*") -Destination $TargetDir -Recurse -Force
+                Get-ChildItem -Path $BackupDir -Force | Copy-Item -Destination $TargetDir -Recurse -Force
             }
             throw
         }
