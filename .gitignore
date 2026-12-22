@@ -1,5 +1,5 @@
-# bluapi local test reports & artifacts
-.bluapi/
+# bluapi local discovery & test reports
+blu-result/
 
 # OS files
 .DS_Store

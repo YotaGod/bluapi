@@ -3,11 +3,11 @@
 Save every execution report to:
 
 ```text
-.bluapi/reports/run test (X).md
+blu-result/bluapi/reports/run test (X).md
 ```
 
 **Numbering Rule:**
-1. Inspect `.bluapi/reports/` for files matching `run test (<N>).md`.
+1. Ensure `blu-result/` exists at the target project root (create it if missing) and inspect `blu-result/bluapi/reports/` for files matching `run test (<N>).md`.
 2. Find the highest integer `N` (use `0` if the folder is empty or does not exist).
 3. Write the new report as `run test (<N + 1>).md` (starting at `run test (1).md`).
 

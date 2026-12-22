@@ -1,8 +1,8 @@
 # API Discovery Rules
 
-Use these rules during **Step 1 (Context & Endpoint Discovery)** and **Step 2 (Contract & Auth Verification)**.
+Use these rules during **Stage 1 (Discovery)** and **Stage 2 (Contract Verification)** to locate endpoints, contracts, validation rules, and auth/ownership checks from backend source code.
 
-> **Fast Path (`bluarc`):** If `.agents/codebase-map.md` exists, read it first to jump directly to the listed backend entrypoints, route modules, controllers, and middleware files. Only scan directories manually for areas not covered by the map.
+> **Fast Path (`bluarc`):** If `blu-result/bluarc/codebase-map.md` (or legacy `.agents/codebase-map.md`) exists, read it first to jump directly to the listed backend entrypoints, route modules, controllers, and middleware files. Only scan directories manually for areas not covered by the map.
 
 ---
 
@@ -14,11 +14,11 @@ Use these rules during **Step 1 (Context & Endpoint Discovery)** and **Step 2 (C
 - Middleware & Validators: `src/middleware/**`, `src/validators/**`, `src/schemas/**`
 
 ### What to Trace
-1. **Mount Prefixes:** Check `app.use('/api/v1', apiRouter)` and nested `router.use('/users', userRouter)` to reconstruct the full path.
-2. **Route Definitions:** `router.get('/...', ...middleware, handler)`, `.post(...)`, `.put(...)`, `.patch(...)`, `.delete(...)`, `router.route('/...').get(...).post(...)`.
+1. **Mount Prefixes:** Check `app.use('/api/v1', apiRouter)` and nested `router.use('/users', userRouter)` to reconstruct the full mounted path.
+2. **Route Definitions:** `router.get('/...', ...middleware, handler)`, `.post(...)`, `.put(...)`, `.patch(...)`, `.delete(...)`, `router.route('/...').get(...).post(...)`. Record exact `file:line`.
 3. **Auth Middleware:** Look for `authenticate`, `requireAuth`, `verifyJwt`, `passport.authenticate`, or `req.headers.authorization` / `req.headers['x-api-key']` checks (both router-level `router.use(auth)` and per-route middleware).
 4. **Ownership / Role Checks:** Inspect controllers/services for `req.user.id !== resource.userId` or `requireRole('admin')` returning `403`.
-5. **Validation:** Check Zod (`schema.parse` / `safeParse`), Joi (`schema.validate`), `express-validator` (`body()`, `param()`, `query()`), or manual `if (!req.body.x) return res.status(400)...`.
+5. **Validation & Status Codes:** Check Zod (`schema.parse` / `safeParse`), Joi (`schema.validate`), `express-validator` (`body()`, `param()`, `query()`), or manual `res.status(400)` / `res.status(201)` / `res.status(404)` calls.
 
 ---
 
@@ -60,9 +60,9 @@ Use these rules during **Step 1 (Context & Endpoint Discovery)** and **Step 2 (C
 - Auth & Policies: `app/Policies/**`, `app/Http/Middleware/**`
 
 ### What to Trace
-1. **API Prefix:** Remember `routes/api.php` is typically mounted under `/api` (verify in `bootstrap/app.php` or `RouteServiceProvider.php`).
+1. **API Prefix:** `routes/api.php` is typically mounted under `/api` (verify in `bootstrap/app.php` or `RouteServiceProvider.php`).
 2. **Route Declarations:** `Route::get/post/put/patch/delete`, `Route::apiResource('posts', PostController::class)` (maps to `index`, `store`, `show`, `update`, `destroy`), `Route::prefix(...)`, `Route::middleware('auth:sanctum')`.
-3. **Validation:** Inspect `FormRequest::rules()` or `$request->validate([...])` (Laravel returns `422` for JSON validation failures when `Accept: application/json` is sent).
+3. **Validation:** Inspect `FormRequest::rules()` or `$request->validate([...])` (Laravel returns `422` for JSON validation failures).
 4. **Ownership:** Check `$this->authorize(...)`, `Gate::allows(...)`, or Policy methods returning `false` (`403`).
 
 ---
@@ -85,13 +85,13 @@ Use these rules during **Step 1 (Context & Endpoint Discovery)** and **Step 2 (C
 
 ---
 
-## 6. GraphQL APIs (Bonus / When Present)
+## 6. GraphQL APIs (When Present)
 
 ### Where to Look
 - Schemas: `**/*.graphql`, `**/*.gql`, `src/schema/**`
 - Resolvers: `src/resolvers/**`, `src/graphql/**`
 
 ### What to Trace
-- Endpoint path (usually `POST /graphql`).
+- Endpoint path (typically `POST /graphql`, verified from server setup).
 - `type Query` and `type Mutation` signatures, required arguments (`!`), and input types.
-- Context-level auth checks inside resolvers (throwing `AuthenticationError` / `ForbiddenError`).
+- Context-level auth and ownership checks inside resolvers.

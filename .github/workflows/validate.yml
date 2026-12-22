@@ -1,0 +1,131 @@
+name: Validate bluapi
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  validate-and-smoke-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run static skill & fixture validation
+        run: python3 tests/validate.py
+
+      - name: Run shellcheck on scripts/install.sh
+        run: shellcheck scripts/install.sh
+
+      - name: Smoke test install.sh (dry-run, install, idempotency, upgrade, uninstall, failed remote)
+        run: |
+          set -euo pipefail
+          WORKDIR="$(mktemp -d)"
+          trap 'rm -rf "$WORKDIR"' EXIT
+          cd "$WORKDIR"
+
+          # 1. Dry-run writes no files
+          "$GITHUB_WORKSPACE/scripts/install.sh" --scope project --agent all --dry-run
+          [[ ! -e .codex/skills/bluapi ]]
+          [[ ! -e .opencode/skills/bluapi ]]
+          [[ ! -e .agents/skills/bluapi ]]
+          [[ ! -e AGENTS.md ]]
+          [[ ! -e CLAUDE.md ]]
+
+          # 2. Single-agent install (claude only -> writes CLAUDE.md, NOT AGENTS.md)
+          "$GITHUB_WORKSPACE/scripts/install.sh" --scope project --agent claude
+          [[ -f .claude/skills/bluapi/SKILL.md ]]
+          [[ -f CLAUDE.md ]]
+          [[ ! -e AGENTS.md ]]
+
+          # 3. Idempotency (second run skips)
+          OUT="$("$GITHUB_WORKSPACE/scripts/install.sh" --scope project --agent claude)"
+          echo "$OUT" | grep -q "\[skip\]"
+
+          # 4. Upgrade cleans stale reference files
+          touch .claude/skills/bluapi/references/api-test-patterns.md
+          "$GITHUB_WORKSPACE/scripts/install.sh" --scope project --agent claude --upgrade
+          [[ ! -e .claude/skills/bluapi/references/api-test-patterns.md ]]
+          [[ -f .claude/skills/bluapi/references/api-inventory-template.md ]]
+
+          # 5. OpenCode & universal targets + uninstall
+          "$GITHUB_WORKSPACE/scripts/install.sh" --scope project --agent opencode
+          "$GITHUB_WORKSPACE/scripts/install.sh" --scope project --agent universal
+          [[ -f .opencode/skills/bluapi/SKILL.md ]]
+          [[ -f .agents/skills/bluapi/SKILL.md ]]
+          "$GITHUB_WORKSPACE/scripts/install.sh" --scope project --agent opencode --uninstall
+          [[ ! -e .opencode/skills/bluapi ]]
+
+          # 6. Simulated failed remote URL leaves no broken target directory
+          if BLUAPI_FORCE_REMOTE=1 BLUAPI_RAW_BASE="http://127.0.0.1:9/nonexistent" \
+             "$GITHUB_WORKSPACE/scripts/install.sh" --target "$WORKDIR/custom-fail"; then
+            echo "Expected remote failure" >&2
+            exit 1
+          fi
+          [[ ! -e "$WORKDIR/custom-fail" ]]
+
+  validate-and-smoke-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run PSScriptAnalyzer on scripts/install.ps1
+        shell: pwsh
+        run: |
+          Install-Module -Name PSScriptAnalyzer -Force -Scope CurrentUser
+          $results = Invoke-ScriptAnalyzer -Path scripts/install.ps1 -Severity Error,Warning
+          if ($results) {
+            $results | Format-Table -AutoSize
+            exit 1
+          }
+
+      - name: Smoke test install.ps1
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $WorkDir = Join-Path ([System.IO.Path]::GetTempPath()) ("bluapi-smoke-" + [guid]::NewGuid().ToString("N"))
+          New-Item -ItemType Directory -Path $WorkDir -Force | Out-Null
+          Push-Location $WorkDir
+          try {
+            $Installer = Join-Path $env:GITHUB_WORKSPACE "scripts\install.ps1"
+
+            # 1. Dry-run writes no files
+            & $Installer -Scope project -Agent all -DryRun
+            if (Test-Path ".codex\skills\bluapi") { throw "DryRun created .codex" }
+            if (Test-Path "AGENTS.md") { throw "DryRun created AGENTS.md" }
+
+            # 2. Single-agent install (claude only -> no AGENTS.md)
+            & $Installer -Scope project -Agent claude
+            if (-not (Test-Path ".claude\skills\bluapi\SKILL.md")) { throw "Missing SKILL.md" }
+            if (-not (Test-Path "CLAUDE.md")) { throw "Missing CLAUDE.md" }
+            if (Test-Path "AGENTS.md") { throw "AGENTS.md should not be created for claude-only" }
+
+            # 3. Upgrade cleans stale file
+            New-Item -ItemType File -Path ".claude\skills\bluapi\references\report-template.md" -Force | Out-Null
+            & $Installer -Scope project -Agent claude -Upgrade
+            if (Test-Path ".claude\skills\bluapi\references\report-template.md") { throw "Stale file not cleaned" }
+
+            # 4. Simulated failed remote URL leaves no target directory
+            $env:BLUAPI_FORCE_REMOTE = "1"
+            $env:BLUAPI_RAW_BASE = "http://127.0.0.1:9/nonexistent"
+            $Failed = $false
+            try {
+              & $Installer -Target (Join-Path $WorkDir "custom-fail")
+            } catch {
+              $Failed = $true
+            } finally {
+              Remove-Item Env:BLUAPI_FORCE_REMOTE -ErrorAction SilentlyContinue
+              Remove-Item Env:BLUAPI_RAW_BASE -ErrorAction SilentlyContinue
+            }
+            if (-not $Failed) { throw "Expected failure for invalid URL" }
+            if (Test-Path (Join-Path $WorkDir "custom-fail")) { throw "Partial target directory left behind" }
+          } finally {
+            Pop-Location
+            Remove-Item -Path $WorkDir -Recurse -Force -ErrorAction SilentlyContinue
+          }
