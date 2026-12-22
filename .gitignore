@@ -1,0 +1,32 @@
+# bluapi local test reports & artifacts
+.bluapi/
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Node & test runner artifacts
+node_modules/
+playwright-report/
+test-results/
+blob-report/
+playwright/.cache/
+coverage/
+dist/
+
+# Python artifacts
+__pycache__/
+.pytest_cache/
+*.pyc
+
+# Logs & temporary files
+*.log
+*.tmp
+*.bak
+.cache/
