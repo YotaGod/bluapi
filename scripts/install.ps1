@@ -48,7 +48,10 @@ try {
 $Files = @(
     "SKILL.md",
     "references/discovery-rules.md",
-    "references/api-inventory-template.md"
+    "references/frontend-crosscheck.md",
+    "references/api-inventory-template.md",
+    "references/api-test-patterns.md",
+    "references/report-template.md"
 )
 
 $ScriptDir = if ($PSScriptRoot) { $PSScriptRoot } else { (Get-Location).Path }
@@ -73,11 +76,28 @@ if ($Target) {
     if ($Agent -eq "all" -or $Agent -eq "universal") { $Targets += (Join-Path $HomeDir ".agents\skills\bluapi") }
 }
 
-function Remove-BluapiInstructionBlock {
+function Write-PreservingEncoding {
+    param(
+        [string]$FilePath,
+        [string]$Content
+    )
+    $UseBom = $false
+    if (Test-Path $FilePath) {
+        $Bytes = [System.IO.File]::ReadAllBytes($FilePath)
+        if ($Bytes.Length -ge 3 -and $Bytes[0] -eq 0xEF -and $Bytes[1] -eq 0xBB -and $Bytes[2] -eq 0xBF) {
+            $UseBom = $true
+        }
+    }
+    $Encoding = [System.Text.UTF8Encoding]::new($UseBom)
+    [System.IO.File]::WriteAllText($FilePath, $Content, $Encoding)
+}
+
+function Remove-BluapiBlock {
     param([string]$FilePath)
 
     if (-not (Test-Path $FilePath)) { return }
-    $Raw = Get-Content -Raw -Path $FilePath
+    $AbsPath = (Resolve-Path $FilePath).Path
+    $Raw = [System.IO.File]::ReadAllText($AbsPath)
     if ($Raw -notmatch [regex]::Escape("<!-- bluapi:start -->")) { return }
 
     if ($DryRun) {
@@ -85,45 +105,74 @@ function Remove-BluapiInstructionBlock {
         return
     }
 
+    $HasCreatedMarker = $Raw -match [regex]::Escape("<!-- bluapi:created -->")
     $Updated = [regex]::Replace($Raw, "(?s)\r?\n?<!-- bluapi:start -->.*?<!-- bluapi:end -->\r?\n?", "`n")
-    Set-Content -Path $FilePath -Value $Updated.TrimStart("`r", "`n") -Encoding UTF8
+
+    if ($HasCreatedMarker -and [string]::IsNullOrWhiteSpace($Updated)) {
+        Remove-Item -Path $AbsPath -Force
+        Write-Output "  [ok] removed installer-created $FilePath"
+        return
+    }
+
+    Write-PreservingEncoding -FilePath $AbsPath -Content ($Updated.TrimStart("`r", "`n"))
     Write-Output "  [ok] removed bluapi block from $FilePath"
 }
 
-function Add-BluapiInstructionBlock {
+function Sync-BluapiInstructionFile {
     param(
         [string]$FilePath,
         [string]$PathsText
     )
 
-    $MarkerStart = "<!-- bluapi:start -->"
-    $Block = @"
-<!-- bluapi:start -->
-## bluapi — Evidence-Based API Discovery & Contract Mapping Skill
-- Use the ``bluapi`` skill ($PathsText) when discovering backend REST/GraphQL endpoints and mapping verified API contracts.
-- Verify all endpoints, payloads, status codes, and auth rules directly from source files with ``file:line`` references, mark unconfirmable details as ``"unverified"``, and write the inventory to ``blu-result/bluapi/api-inventory.md``.
-<!-- bluapi:end -->
-"@
-
-    if ((Test-Path $FilePath) -and ((Get-Content -Raw $FilePath) -match [regex]::Escape($MarkerStart))) {
-        if (-not $Upgrade) {
-            Write-Output "  [skip] $FilePath already contains bluapi block"
-            return
-        }
-        Remove-BluapiInstructionBlock -FilePath $FilePath
-    }
-
-    if ($DryRun) {
-        Write-Output "  [dry-run] append bluapi block to $FilePath"
+    if ([string]::IsNullOrEmpty($PathsText)) {
+        Remove-BluapiBlock -FilePath $FilePath
         return
     }
 
-    if (Test-Path $FilePath) {
-        Add-Content -Path $FilePath -Value "`n$Block" -Encoding UTF8
-    } else {
-        Set-Content -Path $FilePath -Value $Block -Encoding UTF8
+    $Exists = Test-Path $FilePath
+    $AbsPath = if ($Exists) { (Resolve-Path $FilePath).Path } else { Join-Path (Get-Location).Path $FilePath }
+    $Raw = if ($Exists) { [System.IO.File]::ReadAllText($AbsPath) } else { "" }
+    $CreatedLine = if ((-not $Exists) -or ($Raw -match [regex]::Escape("<!-- bluapi:created -->"))) { "`n<!-- bluapi:created -->" } else { "" }
+
+    $Block = "<!-- bluapi:start -->$CreatedLine`n" +
+        "## bluapi — Evidence-Based API Discovery, Cross-Check & Testing Skill`n" +
+        "- Use the ``bluapi`` skill ($PathsText) to discover backend API contracts, cross-check frontend API calls for UI blind spots, generate and run negative/auth API tests, and save honest reports to ``blu-result/bluapi/reports/run test (X).md``.`n" +
+        "- Verify all endpoints, payloads, status codes, and auth/ownership rules from source files with ``file:line`` references, and never report unexecuted or failing tests as passing.`n" +
+        "<!-- bluapi:end -->"
+
+    if ($DryRun) {
+        Write-Output "  [dry-run] sync bluapi block in $FilePath ($PathsText)"
+        return
     }
-    Write-Output "  [ok] updated $FilePath"
+
+    if ($Exists) {
+        if ($Raw -match [regex]::Escape("<!-- bluapi:start -->")) {
+            $Updated = [regex]::Replace($Raw, "(?s)<!-- bluapi:start -->.*?<!-- bluapi:end -->", $Block)
+            Write-PreservingEncoding -FilePath $AbsPath -Content $Updated
+        } else {
+            $Sep = if ($Raw.EndsWith("`n")) { "`n" } else { "`n`n" }
+            Write-PreservingEncoding -FilePath $AbsPath -Content ($Raw + $Sep + $Block + "`n")
+        }
+    } else {
+        Write-PreservingEncoding -FilePath $AbsPath -Content ($Block + "`n")
+    }
+    Write-Output "  [ok] synced $FilePath"
+}
+
+function Get-InstalledAgentsMdPaths {
+    $Items = @()
+    if (Test-Path ".codex\skills\bluapi\SKILL.md") { $Items += '`.codex/skills/bluapi/SKILL.md`' }
+    if (Test-Path ".agent\skills\bluapi\SKILL.md") { $Items += '`.agent/skills/bluapi/SKILL.md`' }
+    if (Test-Path ".opencode\skills\bluapi\SKILL.md") { $Items += '`.opencode/skills/bluapi/SKILL.md`' }
+    if (Test-Path ".agents\skills\bluapi\SKILL.md") { $Items += '`.agents/skills/bluapi/SKILL.md`' }
+    return ($Items -join ", ")
+}
+
+function Get-InstalledClaudeMdPaths {
+    if (Test-Path ".claude\skills\bluapi\SKILL.md") {
+        return '`.claude/skills/bluapi/SKILL.md`'
+    }
+    return ""
 }
 
 if ($Uninstall) {
@@ -142,11 +191,13 @@ if ($Uninstall) {
     }
 
     if ($Scope -eq "project" -and (-not $Target)) {
-        if ($Agent -eq "all" -or $Agent -eq "codex" -or $Agent -eq "antigravity" -or $Agent -eq "opencode" -or $Agent -eq "universal") {
-            Remove-BluapiInstructionBlock -FilePath "AGENTS.md"
+        $AgentsPaths = Get-InstalledAgentsMdPaths
+        $ClaudePaths = Get-InstalledClaudeMdPaths
+        if ($AgentsPaths -or (Test-Path "AGENTS.md")) {
+            Sync-BluapiInstructionFile -FilePath "AGENTS.md" -PathsText $AgentsPaths
         }
-        if ($Agent -eq "all" -or $Agent -eq "claude") {
-            Remove-BluapiInstructionBlock -FilePath "CLAUDE.md"
+        if ($ClaudePaths -or (Test-Path "CLAUDE.md")) {
+            Sync-BluapiInstructionFile -FilePath "CLAUDE.md" -PathsText $ClaudePaths
         }
     }
 
@@ -170,7 +221,8 @@ foreach ($TargetDir in $Targets) {
         continue
     }
 
-    $StagingDir = Join-Path ([System.IO.Path]::GetTempPath()) ("bluapi-" + [guid]::NewGuid().ToString("N"))
+    $StagingDir = Join-Path ([System.IO.Path]::GetTempPath()) ("bluapi-stage-" + [guid]::NewGuid().ToString("N"))
+    $BackupDir = Join-Path ([System.IO.Path]::GetTempPath()) ("bluapi-backup-" + [guid]::NewGuid().ToString("N"))
     New-Item -ItemType Directory -Path $StagingDir -Force | Out-Null
 
     try {
@@ -198,41 +250,44 @@ foreach ($TargetDir in $Targets) {
             throw "Staged SKILL.md verification failed"
         }
 
-        if ((Test-Path $TargetDir) -and $Upgrade) {
-            $RefsDir = Join-Path $TargetDir "references"
-            if (Test-Path $RefsDir) { Remove-Item -Path $RefsDir -Recurse -Force }
-            $OldSkill = Join-Path $TargetDir "SKILL.md"
-            if (Test-Path $OldSkill) { Remove-Item -Path $OldSkill -Force }
+        $HadExisting = Test-Path $TargetDir
+        if ($HadExisting) {
+            New-Item -ItemType Directory -Path $BackupDir -Force | Out-Null
+            Copy-Item -Path (Join-Path $TargetDir "*") -Destination $BackupDir -Recurse -Force
+            Remove-Item -Path $TargetDir -Recurse -Force
         }
 
-        if (-not (Test-Path $TargetDir)) {
+        try {
             New-Item -ItemType Directory -Path $TargetDir -Force | Out-Null
+            Copy-Item -Path (Join-Path $StagingDir "*") -Destination $TargetDir -Recurse -Force
+        } catch {
+            if (Test-Path $TargetDir) { Remove-Item -Path $TargetDir -Recurse -Force -ErrorAction SilentlyContinue }
+            if ($HadExisting -and (Test-Path $BackupDir)) {
+                New-Item -ItemType Directory -Path $TargetDir -Force | Out-Null
+                Copy-Item -Path (Join-Path $BackupDir "*") -Destination $TargetDir -Recurse -Force
+            }
+            throw
         }
 
-        Copy-Item -Path (Join-Path $StagingDir "*") -Destination $TargetDir -Recurse -Force
         foreach ($RelFile in $Files) {
             $DestFile = Join-Path $TargetDir ($RelFile -replace "/", "\")
             Write-Output "  [ok] $DestFile"
         }
     } finally {
-        if (Test-Path $StagingDir) {
-            Remove-Item -Path $StagingDir -Recurse -Force -ErrorAction SilentlyContinue
-        }
+        if (Test-Path $StagingDir) { Remove-Item -Path $StagingDir -Recurse -Force -ErrorAction SilentlyContinue }
+        if (Test-Path $BackupDir) { Remove-Item -Path $BackupDir -Recurse -Force -ErrorAction SilentlyContinue }
     }
 }
 
 if ($Scope -eq "project" -and (-not $Target)) {
-    Write-Output "Updating project agent instruction files..."
-    if ($Agent -eq "all" -or $Agent -eq "codex" -or $Agent -eq "antigravity" -or $Agent -eq "opencode" -or $Agent -eq "universal") {
-        $AgentsPaths = @()
-        if ($Agent -eq "all" -or $Agent -eq "codex") { $AgentsPaths += '``.codex/skills/bluapi/SKILL.md``' }
-        if ($Agent -eq "all" -or $Agent -eq "antigravity") { $AgentsPaths += '``.agent/skills/bluapi/SKILL.md``' }
-        if ($Agent -eq "all" -or $Agent -eq "opencode") { $AgentsPaths += '``.opencode/skills/bluapi/SKILL.md``' }
-        if ($Agent -eq "all" -or $Agent -eq "universal") { $AgentsPaths += '``.agents/skills/bluapi/SKILL.md``' }
-        Add-BluapiInstructionBlock -FilePath "AGENTS.md" -PathsText ($AgentsPaths -join ", ")
+    Write-Output "Syncing project agent instruction files..."
+    $AgentsPaths = Get-InstalledAgentsMdPaths
+    $ClaudePaths = Get-InstalledClaudeMdPaths
+    if ($AgentsPaths) {
+        Sync-BluapiInstructionFile -FilePath "AGENTS.md" -PathsText $AgentsPaths
     }
-    if ($Agent -eq "all" -or $Agent -eq "claude") {
-        Add-BluapiInstructionBlock -FilePath "CLAUDE.md" -PathsText '``.claude/skills/bluapi/SKILL.md``'
+    if ($ClaudePaths) {
+        Sync-BluapiInstructionFile -FilePath "CLAUDE.md" -PathsText $ClaudePaths
     }
 }
 

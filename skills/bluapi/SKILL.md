@@ -1,74 +1,79 @@
 ---
 name: bluapi
-description: Discovers actual API endpoints, request/response contracts, validation rules, and auth/ownership semantics from backend source code, producing a verified API inventory. Use when mapping REST/GraphQL endpoints or documenting backend API contracts.
+description: Discovers backend API contracts, cross-checks frontend API calls for UI blind spots, generates and executes negative and auth API tests, and writes honest execution reports. Use when verifying REST or GraphQL APIs, catching frontend-to-backend mismatches, or testing auth, ownership, and validation boundaries.
 license: MIT
 metadata:
-  version: "2.0.0"
+  version: "3.0.0"
   author: "bluapi"
 ---
 
-# bluapi — Evidence-Based API Discovery & Contract Mapping Skill
+# bluapi — Evidence-Based API Discovery, Cross-Check & Testing Skill
 
-`bluapi` discovers real API endpoints, request/response contracts, validation rules, and authentication/authorization semantics directly from backend source code, and compiles a verified API inventory at `blu-result/bluapi/api-inventory.md`.
+`bluapi` operates on the **API / HTTP / GraphQL layer** to eliminate UI blind spots, automate negative and auth/ownership testing, and produce repeatable API test scripts plus honest execution reports.
 
-## Scope & Strict Boundaries
+## Relationship to `blupaw` & Strict Boundaries
 
-### In Scope
-- Discovering all REST and GraphQL API endpoints from backend source code.
-- Verifying HTTP methods, full mounted paths, request/response contracts, validation rules, status codes, authentication, and authorization/ownership rules.
-- Recording relevant runtime context (base URL, port, environment variables, start command) from config/source files **without** starting the server.
-- Producing a verified API inventory with stable endpoint IDs and `file:line` source references.
+| Concern | `bluapi` (This Skill) | `blupaw` (UI E2E Skill) | Audit Skills |
+|---|---|---|---|
+| **Layer** | API / HTTP / GraphQL | Browser / Desktop / Mobile UI | Security / Quality / Compliance |
+| **Responsibilities** | Backend route & contract discovery, static frontend API call cross-check, direct API test generation & execution, honest API reports | UI selectors, user journeys, visual checks, screenshots & UI artifacts | Deep security, performance, or compliance audits |
+| **Prohibited** | NO browser automation, NO UI selectors, NO screenshots | NO direct API test suites | — |
 
-### Out of Scope
-`bluapi` **does NOT**:
-- Generate test cases or test files.
-- Execute test runners, start servers, or run live health-checks.
-- Write numbered test execution reports.
-- Perform security, quality, performance, or compliance audits.
-
-Use a dedicated testing or audit skill for those tasks.
+- **Full-Stack Verification Order:** Run `bluapi` first to verify API contracts and surface UI-to-API mismatches; `blupaw` can read `blu-result/bluapi/api-inventory.md` before running UI E2E flows.
+- **No Auditing:** `bluapi` produces `blu-result/bluapi/api-inventory.md` and `blu-result/bluapi/reports/run test (X).md` as factual evidence that separate audit skills may consume.
 
 ## Non-Negotiable Rules
 
-1. **Zero Fabrication:** NEVER invent endpoints, HTTP methods, fields, query parameters, status codes, or auth rules. Every documented item MUST cite an exact `file:line` source reference.
-2. **Explicit Uncertainty:** Any detail that cannot be confirmed directly from source code MUST be marked `"unverified"` — never guess or fill in plausible defaults.
-3. **100% Endpoint Coverage:** Every discovered endpoint in the target backend must be cataloged in `blu-result/bluapi/api-inventory.md` with a stable endpoint ID.
-4. **No Live Execution:** Do not start backend servers, run test suites, or send HTTP requests during discovery.
+1. **Zero Fabrication:** NEVER invent endpoints, HTTP methods, fields, status codes, or auth rules. Every contract detail MUST cite an exact `file:line` reference. Mark any unconfirmable detail as `"unverified"`.
+2. **Scoped 100% Coverage:** If the user specifies a prefix or module scope (e.g. `/api/notes` or `auth`), calculate 100% coverage against that scope; otherwise cover 100% of discovered backend endpoints.
+3. **Stable Endpoint IDs:** Before writing `blu-result/bluapi/api-inventory.md`, read any existing `blu-result/bluapi/api-inventory.md` and preserve existing endpoint IDs (`EP-001`, ...) for matching `method + full path` (or GraphQL `Query`/`Mutation` name); assign new IDs only to newly discovered endpoints.
+4. **Anti-Production Guard:** NEVER run destructive or mutating API tests against production URLs or production databases. Require a local, test, or staging target—or explicit user confirmation before proceeding.
+5. **Honest Reporting:** Never claim `PASS` without real execution. If the server or test runner fails to start, record `BLOCKED` with exact logs. Redact tokens, passwords, and session cookies in all logs and reports.
 
 ---
 
-## Mandatory 3-Stage Lifecycle
+## Mandatory 6-Stage Lifecycle
 
 ### Stage 1 — Discovery
-
-1. **Check `bluarc` Map First:**
-   - Look for `blu-result/bluarc/codebase-map.md` in the target project (falling back to legacy `.agents/codebase-map.md` if present).
-   - If present, read it to jump directly to backend entrypoints, route modules, controllers, middleware, and schema/validator files.
-2. **Fallback Structure Scan:**
-   - If neither `blu-result/bluarc/codebase-map.md` nor `.agents/codebase-map.md` exists, load [`references/discovery-rules.md`](references/discovery-rules.md) and scan the backend structure for the detected stack (Express.js, Next.js API Routes, FastAPI, Laravel, Go, or GraphQL).
-3. **Record Runtime Context (Static Only):**
-   - Inspect `package.json`, `.env.example`, `pyproject.toml`, `go.mod`, or config files to record the framework, expected base URL/port, required environment variables, and start command. Do not execute the server.
+1. Check `blu-result/bluarc/codebase-map.md` first (fallback: `.agents/codebase-map.md`) to locate backend entrypoints, route modules, controllers, middleware, schemas, and frontend API clients.
+2. If no map exists, scan backend routes and frontend API call sites using [`references/discovery-rules.md`](references/discovery-rules.md) and [`references/frontend-crosscheck.md`](references/frontend-crosscheck.md).
+3. Record static runtime context (framework, base URL/port, env vars, start command) from config/source files without starting the server yet.
 
 ### Stage 2 — Contract Verification
+Read actual route definitions, controllers/handlers, validators, and auth middleware. Verify and cite `file:line` for:
+- **Signature:** HTTP method + full mounted path (or GraphQL operation).
+- **Auth & Authorization:** Public vs. Bearer JWT / API key / cookie+CSRF, required roles, and ownership checks (`record.userId === req.user.id`).
+- **Request Contract:** Path params, query params, headers, required/optional body fields, types, and constraints.
+- **Response Contract:** **ALL** status codes present in source code (e.g., `200`, `201`, `204`, `400`, `401`, `403`, `404`, `405`, `409`, `422`, `429`, `500`) and response payload shapes.
 
-Read the actual route definitions, controllers/handlers, validation schemas, and middleware files for every discovered endpoint. For each endpoint, verify and record with `file:line` citations:
+### Stage 3 — UI Blind-Spot Cross-Check (Static, No Browser)
+Follow [`references/frontend-crosscheck.md`](references/frontend-crosscheck.md):
+1. Scan frontend API calls (`fetch`, `axios`, `ky`, API wrappers, React Query/SWR, Next.js server actions, GraphQL clients, generated clients).
+2. Normalize dynamic path segments, HTTP methods, `baseURL`/env prefixes, query/body fields, and auth headers.
+3. Match each frontend call against the verified backend inventory and flag mismatches:
+   - Missing backend endpoint (potential `404`)
+   - Wrong HTTP method (potential `405`)
+   - Missing required field or wrong type (potential `400`/`422`)
+   - Missing auth header or wrong auth scheme (potential `401`/`403`)
+   - Role/ownership mismatch (potential `403`)
+   - Response shape mismatch
+4. Save mismatches in `blu-result/bluapi/api-inventory.md` using [`references/api-inventory-template.md`](references/api-inventory-template.md), and generate direct API tests for every call shape used by the UI.
+5. Note explicitly that static cross-checking does not replace UI E2E—`blupaw` is still required to verify real browser flows and live network behavior.
 
-- **Endpoint ID & Signature:** Stable ID (e.g., `EP-001`), HTTP method (`GET`, `POST`, `PUT`, `PATCH`, `DELETE`) or GraphQL operation (`Query`/`Mutation`), and full mounted path (e.g., `/api/v1/users/:id`).
-- **Auth & Authorization Rules:** Public vs. protected (`Bearer` JWT, API key header, session cookie), required roles, and resource ownership checks (e.g., `record.userId === req.user.id`).
-- **Request Contract:** Path params, query params, required headers, content-type, required/optional body fields, and validation constraints (types, min/max, enums, regex).
-- **Response Contract:** Exact status codes (`200`, `201`, `204`, `400`, `401`, `403`, `404`, `422`) and response payload shapes observed in code.
+### Stage 4 — Test Planning & Generation
+Load [`references/api-test-patterns.md`](references/api-test-patterns.md):
+1. **Detect Existing Runner:** Prefer the project's existing test runner (Playwright `APIRequestContext`, Vitest/`supertest`, Jest/`supertest`, `pytest`+`httpx`, PHPUnit/Pest, `go test`, or GraphQL test patterns). Document unsupported stacks honestly.
+2. **Test Matrix per Endpoint:** Cover Happy Path, Validation (`400`/`422`), Unauth (`401` missing/malformed/expired token), Forbidden (`403` User B ownership / insufficient role), Not Found (`404`), plus `405`, `409`, `429`, `500` where present in contract.
+3. **Auth & Data Hygiene:** Obtain tokens dynamically via register/login (fallback: seeded/fixture users, env credentials, API key, cookie+CSRF); use User A and User B for ownership tests; use unique IDs per run; clean up created records and mark any uncleaned data.
+4. **Save Repeatable Scripts:** Write test files to the project's versioned test directory (e.g. `tests/api/` or `tests/bluapi/` as `*.api.spec.ts` or `test_api_*.py`) — **never** inside `.gitignore`d `blu-result/`.
 
-> If any field, status code, or rule is dynamic or cannot be traced in source files, mark it `"unverified"` and note the source gap.
+### Stage 5 — Live Execution
+1. Display the list of endpoints and test cases to be executed.
+2. If the server is not running, start it in the background, wait for health-check with a timeout, handle port-in-use conflicts, capture server logs, and terminate the background server cleanly when finished.
+3. Execute the test runner with verbose output (`--reporter=list`, `--reporter=verbose`, `pytest -v`, `go test -v`, etc.). If the server or runner fails to start, record `BLOCKED` with exact logs and **never** claim `PASS`.
 
-### Stage 3 — Inventory & Handoff
-
-1. **Write Verified Inventory:**
-   Before saving any output, check if `blu-result/` exists at the target project root; if not, create `blu-result/` (and `blu-result/bluapi/`).
-   Load [`references/api-inventory-template.md`](references/api-inventory-template.md) and write the complete inventory to:
-   `blu-result/bluapi/api-inventory.md`
-2. **Git Hygiene (Mandatory):**
-   Check the target project's `.gitignore`. If `blu-result/` is not already ignored, safely append `blu-result/` to `.gitignore` (creating `.gitignore` if absent, never overwriting existing entries) so local discovery/test artifacts in `blu-result/` are never committed accidentally.
-3. **Handoff to Downstream Skills:**
-   `blu-result/bluapi/api-inventory.md` is a neutral, structured contract artifact designed to be consumed by separate downstream skills:
-   - **API Testing Skills:** Can read endpoint IDs, paths, payloads, status codes, and auth/ownership rules from `blu-result/bluapi/api-inventory.md` to generate and execute API test suites (saving reports to `blu-result/bluapi/reports/run test (X).md`).
-   - **Audit / Review Skills:** Can read auth coverage, unverified markers, and source references from `blu-result/bluapi/api-inventory.md` to conduct security, quality, or compliance reviews.
+### Stage 6 — Honest Report & Handoff
+Load [`references/report-template.md`](references/report-template.md):
+1. Inspect `blu-result/bluapi/reports/` for existing `run test (N).md` files and write the new report to `blu-result/bluapi/reports/run test (N + 1).md` (starting at `1`).
+2. Record metadata, exact command, total/passed/failed/skipped counts, endpoint coverage (including UI cross-check mismatches), per-endpoint matrix, redacted failure details (`expected`, `actual`, source `file:line`, raw output), and honest `PASS` / `FAIL` / `BLOCKED` status.
+3. Update `.gitignore` so `blu-result/` is ignored while test scripts in `tests/api/` (or `tests/bluapi/`) remain version-controlled.

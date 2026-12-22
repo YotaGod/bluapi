@@ -1,26 +1,18 @@
 #!/usr/bin/env python3
-"""Static QA validation for bluapi (API-only skill, references, and fixture)."""
+"""Static QA validation for bluapi v3.0.0 (frontmatter, references, installers, and fixtures)."""
 
 from pathlib import Path
 import re
 import sys
 
 ROOT = Path(__file__).resolve().parent.parent
-SKILL_MD = ROOT / "skills" / "bluapi" / "SKILL.md"
 SKILL_DIR = ROOT / "skills" / "bluapi"
+SKILL_MD = SKILL_DIR / "SKILL.md"
+INSTALL_SH = ROOT / "scripts" / "install.sh"
+INSTALL_PS1 = ROOT / "scripts" / "install.ps1"
 FIXTURE_DIR = ROOT / "tests" / "fixtures" / "express-sample"
 
-FORBIDDEN_DELETED_REFS = [
-    "api-test-patterns.md",
-    "report-template.md",
-]
-
-SCAN_DIRS_FOR_DELETED_REFS = [
-    ROOT / "skills" / "bluapi",
-    ROOT / "scripts",
-    ROOT / "tests" / "scenarios",
-    ROOT / "README.md",
-]
+NAME_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 
 
 def parse_frontmatter(text: str) -> dict:
@@ -28,7 +20,7 @@ def parse_frontmatter(text: str) -> dict:
     if not match:
         raise ValueError("SKILL.md missing YAML frontmatter")
     raw = match.group(1)
-    data = {}
+    data: dict = {}
     current_map = None
     for line in raw.splitlines():
         if not line.strip():
@@ -54,19 +46,19 @@ def validate_skill_md() -> list[str]:
     text = SKILL_MD.read_text(encoding="utf-8")
     fm = parse_frontmatter(text)
 
-    if fm.get("name") != "bluapi":
-        errors.append(f"SKILL.md name must be 'bluapi', got {fm.get('name')!r}")
+    name = fm.get("name", "")
+    if name != "bluapi" or not NAME_RE.match(name) or len(name) > 64:
+        errors.append(f"Invalid SKILL.md name: {name!r}")
 
     desc = fm.get("description", "")
-    if not desc or len(desc) < 20:
-        errors.append("SKILL.md description is missing or too short")
-    for forbidden_word in ("generate tests", "run tests", "runs comprehensive api tests", "audit"):
-        if forbidden_word in desc.lower():
-            errors.append(f"SKILL.md description must not mention '{forbidden_word}': {desc}")
+    if not desc or len(desc) > 1024:
+        errors.append(f"Invalid SKILL.md description length: {len(desc)}")
 
     meta = fm.get("metadata", {})
     if not isinstance(meta, dict) or not meta.get("version") or not meta.get("author"):
-        errors.append("SKILL.md metadata must include 'version' and 'author'")
+        errors.append("SKILL.md metadata must include string 'version' and 'author'")
+    elif any(not isinstance(v, str) for v in meta.values()):
+        errors.append("SKILL.md metadata values must be strings")
 
     # Check relative markdown links in SKILL.md
     for link_match in re.finditer(r"\[[^\]]+\]\(([^)]+)\)", text):
@@ -77,20 +69,40 @@ def validate_skill_md() -> list[str]:
         if not target_path.exists():
             errors.append(f"Broken relative link in SKILL.md: {rel_target}")
 
+    # Ensure no UI browser automation / screenshot instructions slipped into bluapi
+    for forbidden in ("page.goto(", "browser_subagent", "maestro test"):
+        if forbidden in text.lower():
+            errors.append(f"Forbidden UI/browser instruction in SKILL.md: {forbidden}")
+
     return errors
 
 
-def validate_no_deleted_refs() -> list[str]:
+def validate_installer_file_lists() -> list[str]:
     errors = []
-    for entry in SCAN_DIRS_FOR_DELETED_REFS:
-        files = [entry] if entry.is_file() else list(entry.rglob("*"))
-        for f in files:
-            if not f.is_file():
-                continue
-            content = f.read_text(encoding="utf-8", errors="ignore")
-            for forbidden in FORBIDDEN_DELETED_REFS:
-                if forbidden in content:
-                    errors.append(f"Deleted reference '{forbidden}' still referenced in {f.relative_to(ROOT)}")
+    actual_files = sorted(
+        p.relative_to(SKILL_DIR).as_posix()
+        for p in SKILL_DIR.rglob("*.md")
+        if p.is_file()
+    )
+
+    sh_text = INSTALL_SH.read_text(encoding="utf-8")
+    sh_match = re.search(r"FILES=\(\s*(.*?)\s*\)", sh_text, re.DOTALL)
+    if not sh_match:
+        errors.append("Could not parse FILES=() in scripts/install.sh")
+    else:
+        sh_files = sorted(re.findall(r'"([^"]+)"', sh_match.group(1)))
+        if sh_files != actual_files:
+            errors.append(f"install.sh FILES mismatch: {sh_files} != {actual_files}")
+
+    ps1_text = INSTALL_PS1.read_text(encoding="utf-8")
+    ps1_match = re.search(r"\$Files\s*=\s*@\((.*?)\)", ps1_text, re.DOTALL)
+    if not ps1_match:
+        errors.append("Could not parse $Files = @(...) in scripts/install.ps1")
+    else:
+        ps1_files = sorted(re.findall(r'"([^"]+)"', ps1_match.group(1)))
+        if ps1_files != actual_files:
+            errors.append(f"install.ps1 $Files mismatch: {ps1_files} != {actual_files}")
+
     return errors
 
 
@@ -101,8 +113,7 @@ def validate_fixture_inventory() -> list[str]:
         return ["Missing tests/fixtures/express-sample/expected-inventory.md"]
     text = inv.read_text(encoding="utf-8")
 
-    # Verify every file:line citation in expected-inventory.md points to an existing file and line
-    for m in re.finditer(r"`((?:src/|\.?env\.example|package\.json)[^`:\s]*):(\d+)(?:-\d+)?`", text):
+    for m in re.finditer(r"`((?:src/|frontend/|\.?env\.example|package\.json)[^`:\s]*):(\d+)(?:-\d+)?`", text):
         rel_file, line_str = m.group(1), m.group(2)
         target = FIXTURE_DIR / rel_file
         if not target.exists():
@@ -118,7 +129,7 @@ def validate_fixture_inventory() -> list[str]:
 def main() -> int:
     all_errors = []
     all_errors.extend(validate_skill_md())
-    all_errors.extend(validate_no_deleted_refs())
+    all_errors.extend(validate_installer_file_lists())
     all_errors.extend(validate_fixture_inventory())
 
     if all_errors:
@@ -126,9 +137,9 @@ def main() -> int:
             print(f"[FAIL] {err}", file=sys.stderr)
         return 1
 
-    print("[OK] SKILL.md frontmatter and relative links valid")
-    print("[OK] No references to deleted testing/report files")
-    print("[OK] Express fixture expected-inventory.md citations verified")
+    print("[OK] SKILL.md frontmatter, relative links, and boundaries valid")
+    print("[OK] install.sh and install.ps1 FILES match skills/bluapi")
+    print("[OK] Express + frontend fixture expected-inventory.md citations verified")
     return 0
 
 

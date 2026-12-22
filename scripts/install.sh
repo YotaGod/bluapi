@@ -122,7 +122,10 @@ fi
 FILES=(
   "SKILL.md"
   "references/discovery-rules.md"
+  "references/frontend-crosscheck.md"
   "references/api-inventory-template.md"
+  "references/api-test-patterns.md"
+  "references/report-template.md"
 )
 
 get_targets() {
@@ -190,26 +193,35 @@ install_to_target() {
     return 0
   fi
 
-  local staging_dir
+  local staging_dir backup_dir=""
   staging_dir="$(mktemp -d)"
-  trap 'rm -rf "$staging_dir"' RETURN
 
   if ! stage_files "$staging_dir"; then
     rm -rf "$staging_dir"
-    trap - RETURN
     echo "  [error] Aborted installation for $target_dir; target left untouched." >&2
     return 1
   fi
 
-  if [[ -d "$target_dir" && "$UPGRADE" == true ]]; then
-    rm -rf "$target_dir/references"
-    rm -f "$target_dir/SKILL.md"
+  if [[ -d "$target_dir" ]]; then
+    backup_dir="$(mktemp -d)"
+    cp -R "$target_dir/." "$backup_dir/"
+    rm -rf "$target_dir"
   fi
 
-  mkdir -p "$target_dir"
-  cp -R "$staging_dir/." "$target_dir/"
+  if ! (mkdir -p "$target_dir" && cp -R "$staging_dir/." "$target_dir/"); then
+    rm -rf "$target_dir"
+    if [[ -n "$backup_dir" && -d "$backup_dir" ]]; then
+      mkdir -p "$target_dir"
+      cp -R "$backup_dir/." "$target_dir/"
+      rm -rf "$backup_dir"
+    fi
+    rm -rf "$staging_dir"
+    echo "  [error] Swap failed for $target_dir; restored previous state." >&2
+    return 1
+  fi
+
+  [[ -n "$backup_dir" ]] && rm -rf "$backup_dir"
   rm -rf "$staging_dir"
-  trap - RETURN
 
   for rel_file in "${FILES[@]}"; do
     echo "  [ok] $target_dir/$rel_file"
@@ -234,15 +246,19 @@ uninstall_target() {
   echo "  [ok] removed $target_dir"
 }
 
-remove_agent_instructions() {
+remove_bluapi_block_in_place() {
   local file="$1"
-  if [[ ! -f "$file" ]] || ! grep -qF "<!-- bluapi:start -->" "$file"; then
-    return 0
-  fi
+  [[ -f "$file" ]] || return 0
+  grep -qF "<!-- bluapi:start -->" "$file" || return 0
 
   if [[ "$DRY_RUN" == true ]]; then
     echo "  [dry-run] remove bluapi block from $file"
     return 0
+  fi
+
+  local had_created_marker=false
+  if grep -qF "<!-- bluapi:created -->" "$file"; then
+    had_created_marker=true
   fi
 
   local tmp_file
@@ -252,53 +268,91 @@ remove_agent_instructions() {
     /<!-- bluapi:end -->/ { skip=0; next }
     !skip { print }
   ' "$file" > "$tmp_file"
-  mv "$tmp_file" "$file"
+
+  if [[ "$had_created_marker" == true ]] && [[ -z "$(tr -d '[:space:]' < "$tmp_file")" ]]; then
+    rm -f "$tmp_file" "$file"
+    echo "  [ok] removed installer-created $file"
+    return 0
+  fi
+
+  # Write in-place to preserve original permissions and ownership
+  cat "$tmp_file" > "$file"
+  rm -f "$tmp_file"
   echo "  [ok] removed bluapi block from $file"
 }
 
-append_agent_instructions() {
+sync_instruction_file() {
   local file="$1"
   local paths_text="$2"
-  local marker_start="<!-- bluapi:start -->"
+
+  if [[ -z "$paths_text" ]]; then
+    remove_bluapi_block_in_place "$file"
+    return 0
+  fi
+
+  local created_marker=""
+  if [[ ! -f "$file" ]] || grep -qF "<!-- bluapi:created -->" "$file"; then
+    created_marker=$'\n<!-- bluapi:created -->'
+  fi
+
   local block
   block=$(cat <<EOF
-<!-- bluapi:start -->
-## bluapi — Evidence-Based API Discovery & Contract Mapping Skill
-- Use the \`bluapi\` skill (${paths_text}) when discovering backend REST/GraphQL endpoints and mapping verified API contracts.
-- Verify all endpoints, payloads, status codes, and auth rules directly from source files with \`file:line\` references, mark unconfirmable details as \`"unverified"\`, and write the inventory to \`blu-result/bluapi/api-inventory.md\`.
+<!-- bluapi:start -->${created_marker}
+## bluapi — Evidence-Based API Discovery, Cross-Check & Testing Skill
+- Use the \`bluapi\` skill (${paths_text}) to discover backend API contracts, cross-check frontend API calls for UI blind spots, generate and run negative/auth API tests, and save honest reports to \`blu-result/bluapi/reports/run test (X).md\`.
+- Verify all endpoints, payloads, status codes, and auth/ownership rules from source files with \`file:line\` references, and never report unexecuted or failing tests as passing.
 <!-- bluapi:end -->
 EOF
 )
 
-  if [[ -f "$file" ]] && grep -qF "$marker_start" "$file"; then
-    if [[ "$UPGRADE" == false ]]; then
-      echo "  [skip] $file already contains bluapi block"
-      return 0
-    fi
-    remove_agent_instructions "$file"
-  fi
-
   if [[ "$DRY_RUN" == true ]]; then
-    echo "  [dry-run] append bluapi block to $file"
+    echo "  [dry-run] sync bluapi block in $file ($paths_text)"
     return 0
   fi
 
   if [[ -f "$file" ]]; then
-    printf '\n%s\n' "$block" >> "$file"
+    if grep -qF "<!-- bluapi:start -->" "$file"; then
+      local tmp_file
+      tmp_file="$(mktemp)"
+      awk -v new_block="$block" '
+        /<!-- bluapi:start -->/ { print new_block; skip=1; next }
+        /<!-- bluapi:end -->/ { skip=0; next }
+        !skip { print }
+      ' "$file" > "$tmp_file"
+      cat "$tmp_file" > "$file"
+      rm -f "$tmp_file"
+    else
+      printf '\n%s\n' "$block" >> "$file"
+    fi
   else
     printf '%s\n' "$block" > "$file"
   fi
-  echo "  [ok] updated $file"
+  echo "  [ok] synced $file"
 }
 
-build_paths_for_agents_md() {
+collect_installed_agents_md_paths() {
   local items=()
-  [[ "$AGENT" == "all" || "$AGENT" == "codex" ]] && items+=('`.codex/skills/bluapi/SKILL.md`')
-  [[ "$AGENT" == "all" || "$AGENT" == "antigravity" ]] && items+=('`.agent/skills/bluapi/SKILL.md`')
-  [[ "$AGENT" == "all" || "$AGENT" == "opencode" ]] && items+=('`.opencode/skills/bluapi/SKILL.md`')
-  [[ "$AGENT" == "all" || "$AGENT" == "universal" ]] && items+=('`.agents/skills/bluapi/SKILL.md`')
-  local IFS=", "
-  echo "${items[*]}"
+  [[ -f ".codex/skills/bluapi/SKILL.md" ]] && items+=('`.codex/skills/bluapi/SKILL.md`')
+  [[ -f ".agent/skills/bluapi/SKILL.md" ]] && items+=('`.agent/skills/bluapi/SKILL.md`')
+  [[ -f ".opencode/skills/bluapi/SKILL.md" ]] && items+=('`.opencode/skills/bluapi/SKILL.md`')
+  [[ -f ".agents/skills/bluapi/SKILL.md" ]] && items+=('`.agents/skills/bluapi/SKILL.md`')
+
+  local out=""
+  local item
+  for item in "${items[@]}"; do
+    if [[ -n "$out" ]]; then
+      out+=", $item"
+    else
+      out="$item"
+    fi
+  done
+  echo "$out"
+}
+
+collect_installed_claude_md_paths() {
+  if [[ -f ".claude/skills/bluapi/SKILL.md" ]]; then
+    echo '`.claude/skills/bluapi/SKILL.md`'
+  fi
 }
 
 if [[ "$UNINSTALL" == true ]]; then
@@ -307,11 +361,13 @@ if [[ "$UNINSTALL" == true ]]; then
   done < <(get_targets)
 
   if [[ "$SCOPE" == "project" && -z "$CUSTOM_TARGET" ]]; then
-    if [[ "$AGENT" == "all" || "$AGENT" == "codex" || "$AGENT" == "antigravity" || "$AGENT" == "opencode" || "$AGENT" == "universal" ]]; then
-      remove_agent_instructions "AGENTS.md"
+    AGENTS_PATHS="$(collect_installed_agents_md_paths)"
+    CLAUDE_PATHS="$(collect_installed_claude_md_paths)"
+    if [[ -n "$AGENTS_PATHS" || -f "AGENTS.md" ]]; then
+      sync_instruction_file "AGENTS.md" "$AGENTS_PATHS"
     fi
-    if [[ "$AGENT" == "all" || "$AGENT" == "claude" ]]; then
-      remove_agent_instructions "CLAUDE.md"
+    if [[ -n "$CLAUDE_PATHS" || -f "CLAUDE.md" ]]; then
+      sync_instruction_file "CLAUDE.md" "$CLAUDE_PATHS"
     fi
   fi
 
@@ -324,13 +380,14 @@ while IFS= read -r target; do
 done < <(get_targets)
 
 if [[ "$SCOPE" == "project" && -z "$CUSTOM_TARGET" ]]; then
-  echo "Updating project agent instruction files..."
-  if [[ "$AGENT" == "all" || "$AGENT" == "codex" || "$AGENT" == "antigravity" || "$AGENT" == "opencode" || "$AGENT" == "universal" ]]; then
-    AGENTS_PATHS="$(build_paths_for_agents_md)"
-    append_agent_instructions "AGENTS.md" "$AGENTS_PATHS"
+  echo "Syncing project agent instruction files..."
+  AGENTS_PATHS="$(collect_installed_agents_md_paths)"
+  CLAUDE_PATHS="$(collect_installed_claude_md_paths)"
+  if [[ -n "$AGENTS_PATHS" ]]; then
+    sync_instruction_file "AGENTS.md" "$AGENTS_PATHS"
   fi
-  if [[ "$AGENT" == "all" || "$AGENT" == "claude" ]]; then
-    append_agent_instructions "CLAUDE.md" '`.claude/skills/bluapi/SKILL.md`'
+  if [[ -n "$CLAUDE_PATHS" ]]; then
+    sync_instruction_file "CLAUDE.md" "$CLAUDE_PATHS"
   fi
 fi
 

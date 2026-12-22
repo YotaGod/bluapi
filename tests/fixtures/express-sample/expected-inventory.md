@@ -2,6 +2,7 @@
 
 ## Runtime Context (Static — Not Executed)
 - **Target Project:** `tests/fixtures/express-sample`
+- **Scope:** Full Backend
 - **Framework:** Express.js (`package.json:9`)
 - **Expected Base URL / Port:** `http://127.0.0.1:3000` (`src/app.js:11`, `.env.example:1`)
 - **Start Command:** `npm start` -> `node src/app.js` (`package.json:6`)
@@ -11,6 +12,7 @@
 - **Total Endpoints Discovered:** 5
 - **Public Endpoints:** 2
 - **Protected Endpoints:** 3
+- **UI Blind-Spot Mismatches Found:** 3
 - **Unverified Contract Items:** 0
 
 ## Endpoint Index
@@ -23,6 +25,14 @@
 | `EP-004` | `POST` | `/api/notes` | Bearer JWT | Bound to `req.user.id` | `201`, `400`, `401` | `src/routes/notes.js:14` |
 | `EP-005` | `DELETE` | `/api/notes/:id` | Bearer JWT | Owner (`existing.userId === req.user.id`) | `204`, `401`, `403`, `404` | `src/routes/notes.js:24` |
 
+## Frontend API Call Cross-Check (UI Blind Spots)
+
+| Mismatch ID | Type | Frontend Call Site | Backend Target | Details |
+|---|---|---|---|---|
+| `UI-001` | `MISSING_ENDPOINT` | `frontend/apiClient.js:13` (`POST /api/notes/archive`) | None | Endpoint not registered in `src/app.js:9` / `src/routes/notes.js` (404 risk) |
+| `UI-002` | `PAYLOAD_MISMATCH` | `frontend/apiClient.js:22` (`POST /api/notes`) | `src/routes/notes.js:14` | Sends `{ text }` instead of required `{ title }` (`src/routes/notes.js:16`, 400 risk) |
+| `UI-003` | `AUTH_MISMATCH` | `frontend/apiClient.js:30` (`DELETE /api/notes/:id`) | `src/routes/notes.js:24` | Omits `Authorization: Bearer` header required by `src/routes/notes.js:7` (401 risk) |
+
 ---
 
 ## Endpoint Contract Details
@@ -32,7 +42,7 @@
 - **Auth:** Public
 - **Authorization / Ownership:** None
 - **Request Contract:**
-  - Body: `email` (required, truthy — `src/routes/auth.js:6`), `password` (required, `length >= 8` — `src/routes/auth.js:6`)
+  - Body: `email` (required — `src/routes/auth.js:6`), `password` (required, `length >= 8` — `src/routes/auth.js:6`)
 - **Response Contract:**
   - `201`: `{ id, email }` (`src/routes/auth.js:9`)
   - `400`: `{ error }` (`src/routes/auth.js:7`)

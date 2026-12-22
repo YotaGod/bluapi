@@ -1,40 +1,42 @@
 # bluapi
 
-**Evidence-Based API Discovery & Contract Mapping Skill** for AI coding agents.
+**Evidence-Based API Discovery, UI Blind-Spot Cross-Check & Testing Skill** for AI coding agents.
 
-`bluapi` discovers real REST and GraphQL endpoints directly from backend source code, verifies request/response contracts, validation rules, and auth/ownership semantics with `file:line` citations, and outputs a neutral `blu-result/bluapi/api-inventory.md` artifact.
-
-> **Scope Note:** `bluapi` is strictly an API discovery and contract-mapping skill. It does **not** generate tests, execute test runners or servers, write numbered test reports, or perform security/performance audits. Separate testing or audit skills can consume `blu-result/bluapi/api-inventory.md` as their input.
+`bluapi` operates on the **API / HTTP / GraphQL layer** to eliminate UI blind spots, automate negative and auth/ownership testing, and produce repeatable API test scripts plus honest execution reports.
 
 ---
 
-## Core Lifecycle
+## Core 6-Stage Lifecycle
 
-1. **Stage 1 — Discovery**
-   - Reads `blu-result/bluarc/codebase-map.md` first if `bluarc` is present (falling back to legacy `.agents/codebase-map.md`).
-   - Otherwise scans backend routes, controllers, schemas, and middleware using `references/discovery-rules.md`.
-   - Records static runtime context (framework, port, env vars, start command) without running the server.
-2. **Stage 2 — Contract Verification**
-   - Verifies exact HTTP methods, full mounted paths, request/response schemas, validation rules, status codes, and auth/ownership checks from source files.
-   - Every claim cites `file:line`; unconfirmable details are marked `"unverified"`.
-3. **Stage 3 — Inventory & Handoff**
-   - Ensures `blu-result/` exists in the target project root, writes `blu-result/bluapi/api-inventory.md` with stable endpoint IDs (`EP-001`, ...) using `references/api-inventory-template.md`, and ensures `blu-result/` is listed in `.gitignore`.
-   - Hands off `blu-result/bluapi/api-inventory.md` to downstream testing or audit skills (which store test reports at `blu-result/bluapi/reports/run test (X).md`).
+1. **Stage 1 — Discovery:** Scans backend routes, frontend API call sites, and static runtime context (checking `blu-result/bluarc/codebase-map.md` first if available).
+2. **Stage 2 — Contract Verification:** Verifies method, full mounted path, request/response contracts, validation, auth/ownership rules, and all status codes in source code (`file:line`).
+3. **Stage 3 — UI Blind-Spot Cross-Check (Static):** Normalizes frontend `fetch`/`axios`/`ky`/React Query/SWR/GraphQL calls and flags missing endpoints (`404`), wrong methods (`405`), payload mismatches (`400`/`422`), and auth/role mismatches (`401`/`403`).
+4. **Stage 4 — Test Planning & Generation:** Generates repeatable negative, auth (`401`), IDOR/ownership (`403`), validation (`400`/`422`), and `404` API tests in `tests/api/` (or `tests/bluapi/`) using the project's test runner.
+5. **Stage 5 — Live Execution:** Starts the local/test server if needed, waits for health-check, runs tests with verbose output, and cleans up the server process.
+6. **Stage 6 — Honest Report & Handoff:** Saves `blu-result/bluapi/api-inventory.md` and `blu-result/bluapi/reports/run test (X).md` (`PASS` / `FAIL` / `BLOCKED`) and ensures `blu-result/` is in `.gitignore`.
+
+---
+
+## Relationship to `blupaw`
+
+- **`bluapi` (API/HTTP/GraphQL layer):** Backend contract discovery, static frontend API call cross-check, direct API test generation & execution, and API reports. Does **not** drive browsers, inspect DOM selectors, or capture UI screenshots.
+- **`blupaw` (UI E2E layer):** Browser/desktop/mobile UI journeys, selectors, and screenshots. Does **not** write direct API test suites.
+- **Full-Stack Order:** Run `bluapi` first to verify API contracts and surface UI-to-API mismatches; `blupaw` can read `blu-result/bluapi/api-inventory.md` before running UI E2E flows.
 
 ---
 
 ## Requirements
 
-- **Linux / macOS:** `bash`, `curl` (for remote installs), `mktemp`
+- **Linux / macOS:** `bash`, `curl`, `mktemp`
 - **Windows:** PowerShell 5.1+ or PowerShell 7+
-- **Repository Access:** Remote one-liner installation fetches files from `https://raw.githubusercontent.com/YotaGod/bluapi/main/...`. While the repository is private or unpublished, anonymous remote downloads will return `404` — clone the repository with authenticated Git first and run the local installer.
+- **Target Project Test Runner (for Stage 4–5):** Playwright, Vitest, Jest + `supertest`, `pytest` + `httpx`, PHPUnit/Pest, `go test`, or Node's built-in test runner.
 
 ---
 
 ## Supported Agents
 
 | Agent | Project Scope (`--scope project`) | Global Scope (`--scope global`) |
-|-------|-----------------------------------|---------------------------------|
+|---|---|---|
 | `codex` | `.codex/skills/bluapi` | `~/.codex/skills/bluapi` |
 | `claude` | `.claude/skills/bluapi` | `~/.claude/skills/bluapi` |
 | `antigravity` | `.agent/skills/bluapi` | `~/.gemini/antigravity/skills/bluapi` |
@@ -42,74 +44,63 @@
 | `universal` | `.agents/skills/bluapi` | `~/.agents/skills/bluapi` |
 | Custom (`--target` / `-Target`) | `<dir>` | `<dir>` |
 
-When `--scope project` is used without `--target`, `AGENTS.md` and/or `CLAUDE.md` are updated **only** for the agents actually selected, and the instruction block lists only the installed agent paths.
+When `--scope project` is used without `--target`, `AGENTS.md` and/or `CLAUDE.md` are synced dynamically to list only the agents currently installed.
 
 ---
 
 ## Installation
 
-### From a Local Clone (Recommended)
+### Remote One-Liner (Public Repository)
+
+```bash
+# Linux / macOS
+curl -fsSL https://raw.githubusercontent.com/YotaGod/bluapi/main/scripts/install.sh | bash
+```
+
+```powershell
+# Windows (PowerShell)
+irm https://raw.githubusercontent.com/YotaGod/bluapi/main/scripts/install.ps1 | iex
+```
+
+### From a Local Clone
 
 ```bash
 git clone https://github.com/YotaGod/bluapi.git
 cd bluapi
 
-# Preview planned actions without writing files
 ./scripts/install.sh --scope project --agent all --dry-run
-
-# Install into the current project for specific agents
 ./scripts/install.sh --scope project --agent codex
 ./scripts/install.sh --scope project --agent opencode
-./scripts/install.sh --scope project --agent universal
-
-# Install into a custom directory
-./scripts/install.sh --target ./my-agent/skills/bluapi
-
-# Upgrade existing installation (cleans stale reference files)
 ./scripts/install.sh --scope global --upgrade
 ```
 
 ```powershell
-# Windows (PowerShell)
 .\scripts\install.ps1 -Scope project -Agent all -DryRun
 .\scripts\install.ps1 -Scope project -Agent universal
-.\scripts\install.ps1 -Target .\my-agent\skills\bluapi
 .\scripts\install.ps1 -Scope global -Upgrade
-```
-
-### Remote One-Liner (Once Repository Is Public)
-
-> **Prerequisite:** Only works after `https://github.com/YotaGod/bluapi` is publicly accessible.
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/YotaGod/bluapi/main/scripts/install.sh | bash
 ```
 
 ---
 
 ## Uninstall
 
-Remove installed `bluapi` skill directories (and project `AGENTS.md` / `CLAUDE.md` blocks when using `--scope project`):
-
 ```bash
 # Linux / macOS
 ./scripts/install.sh --scope project --agent all --uninstall
-./scripts/install.sh --scope global --agent opencode --uninstall
 ```
 
 ```powershell
 # Windows (PowerShell)
 .\scripts\install.ps1 -Scope project -Agent all -Uninstall
-.\scripts\install.ps1 -Scope global -Agent opencode -Uninstall
 ```
 
 ---
 
 ## Troubleshooting
 
-- **Remote download returns `404`:** The GitHub repository is still private or the `main` branch has not been pushed. Clone via authenticated Git and run `./scripts/install.sh` or `.\scripts\install.ps1` locally.
-- **Failed download does not create broken directories:** Both installers stage downloads in a temporary directory and verify `SKILL.md` and all references before touching the target directory. If a download fails, the target is left untouched.
-- **Installer skips when target directory exists:** Installation is considered present only when `<target>/SKILL.md` exists. Use `--upgrade` (`-Upgrade`) to overwrite and remove stale reference files from older versions.
+- **Failed download does not corrupt targets:** Both installers stage files in a temporary directory and verify `SKILL.md` before swapping. Upgrades back up the existing directory and restore it automatically if copying fails.
+- **Multi-agent `AGENTS.md` sync:** Installing `codex` then `opencode` automatically lists both paths in `AGENTS.md`; uninstalling one keeps the remaining agent's path.
+- **Target directory exists without `SKILL.md`:** Installers check for `<target>/SKILL.md` rather than an empty folder, so interrupted directories are repaired cleanly.
 
 ---
 
@@ -118,7 +109,6 @@ Remove installed `bluapi` skill directories (and project `AGENTS.md` / `CLAUDE.m
 ```text
 bluapi/
 ├── .github/workflows/validate.yml
-├── docs/testing-handoff/           # Archived testing docs (outside skill)
 ├── scripts/
 │   ├── install.sh
 │   └── install.ps1
@@ -126,7 +116,10 @@ bluapi/
 │   ├── SKILL.md
 │   └── references/
 │       ├── discovery-rules.md
-│       └── api-inventory-template.md
+│       ├── frontend-crosscheck.md
+│       ├── api-inventory-template.md
+│       ├── api-test-patterns.md
+│       └── report-template.md
 ├── tests/
 │   ├── validate.py
 │   ├── fixtures/express-sample/
