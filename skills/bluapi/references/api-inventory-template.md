@@ -15,7 +15,7 @@ blu-result/bluapi/api-inventory.md
    - `PASS`: All applicable test cases for the endpoint executed and passed.
    - `partial`: Subset passed, but one or more applicable negative/auth cases were skipped or not yet written.
    - `FAIL`: One or more executed cases failed.
-   - `BLOCKED`: `0` cases executed for an in-scope endpoint during `full-run` due to server/runner blocker.
+   - `BLOCKED`: `0` cases executed for an in-scope endpoint during `full-run` (all tests `SKIP`/`TODO` or server/runner blocker prevented execution).
    - `unverified`: Not yet executed (`discovery-only` / `crosscheck-only` / `generate-only`).
    - `N/A`: Excluded from requested scope or out-of-scope protocol (`gRPC`/`WebSocket`/`SOAP`/`tRPC`).
 3. **Coverage Metrics:**
@@ -45,7 +45,8 @@ blu-result/bluapi/api-inventory.md
 - **Public Endpoints:** <count>
 - **Protected Endpoints:** <count>
 - **UI Blind-Spot Mismatches Found:** <count>
-- **Unverified Contract Items:** <count>
+- **Unverified Static Contract Items:** <count of Stage 2 fields/codes marked "unverified">
+- **Non-PASS Endpoints:** <count of endpoints whose Test Status is not PASS>
 
 ## Endpoint Index
 

@@ -222,9 +222,11 @@ jobs:
           ! grep -qF "| \`PASS\` |" "$INV"
           test ! -d "blu-result/bluapi/reports"
 
-      - name: Run redaction unit test
+      - name: Run redaction and reporter unit tests
         working-directory: tests/fixtures/express-sample
-        run: node --test test-redaction.mjs
+        run: |
+          node --test test-redaction.mjs
+          node --test test-reporter.mjs
 
       - name: Verify full-run PASS (24 independent tests, Finalized inventory, full report)
         working-directory: tests/fixtures/express-sample
@@ -235,6 +237,7 @@ jobs:
           INV="blu-result/bluapi/api-inventory.md"
           RPT="blu-result/bluapi/reports/run test (1).md"
           grep -qF "**Inventory Status:** \`Finalized\`" "$INV"
+          grep -qF "**Non-PASS Endpoints:** 0" "$INV"
           grep -qF "## Endpoint Contract Details" "$INV"
           test -f "$RPT"
           for sec in "## Metadata" "## Endpoint & UI Cross-Check Summary" "## Per-Endpoint Results Matrix" "## UI Blind-Spot Mismatch Results" "## Failure & Error Details" "## Data Cleanup Status" "## Server / Environment Blockers" "## Raw Runner Output (Redacted)"; do
@@ -246,9 +249,10 @@ jobs:
           grep -qF "**UI Mismatch Verification:** 3/3 (100%)" "$RPT"
           grep -qF "**Passed:** 24" "$RPT"
           grep -qF "**Failed:** 0" "$RPT"
+          grep -qF "**Skipped (SKIP/TODO):** 0" "$RPT"
           grep -F "| \`EP-003\` |" "$RPT" | grep -qF "200 isolation: PASS"
 
-      - name: Verify all-skip, missing UI, reporter failures, redaction E2E, and Markdown injection
+      - name: Verify TODO, all-skip, missing UI, reporter failures, redaction E2E, FAIL, partial, and BLOCKED
         working-directory: tests/fixtures/express-sample
         shell: bash
         run: |
@@ -260,40 +264,77 @@ jobs:
           grep -qF "**Overall Status:** BLOCKED" "$RPT_SKIP"
           grep -qF "**Endpoints Tested:** 0 (0%)" "$RPT_SKIP"
           grep -qF "**Total Test Cases Executed:** 0" "$RPT_SKIP"
-          grep -qF "**Skipped:** 24" "$RPT_SKIP"
+          grep -qF "**Skipped (SKIP/TODO):** 24" "$RPT_SKIP"
+          grep -qF "**Non-PASS Endpoints:** 5" "$INV"
           ! grep -qF "PASS" "$RPT_SKIP"
 
+          node run-demo.mjs --simulate-todo-ui
+          RPT_TODO="blu-result/bluapi/reports/run test (3).md"
+          grep -qF "**Overall Status:** partial" "$RPT_TODO"
+          grep -qF "**UI Mismatch Verification:** 2/3 (67%)" "$RPT_TODO"
+          grep -qF "**Skipped (SKIP/TODO):** 1" "$RPT_TODO"
+          grep -F "| \`UI-001\` |" "$RPT_TODO" | grep -qF "SKIP (TODO)"
+          ! grep -F "| \`UI-001\` |" "$RPT_TODO" | grep -qF "Confirmed 404"
+
           node run-demo.mjs --simulate-missing-ui
-          RPT_UI="blu-result/bluapi/reports/run test (3).md"
+          RPT_UI="blu-result/bluapi/reports/run test (4).md"
           grep -qF "**Overall Status:** partial" "$RPT_UI"
           grep -qF "**UI Mismatch Verification:** 2/3 (67%)" "$RPT_UI"
           grep -F "| \`UI-001\` |" "$RPT_UI" | grep -qF "unverified"
-          grep -qF "### Missing Required Test: \`T-012\`" "$RPT_UI"
+          grep -qF "### Missing / Non-Executed Required Test: \`T-012\`" "$RPT_UI"
 
           node run-demo.mjs --simulate-empty-reporter
-          RPT_EMP="blu-result/bluapi/reports/run test (4).md"
+          RPT_EMP="blu-result/bluapi/reports/run test (5).md"
           grep -qF "**Overall Status:** BLOCKED" "$RPT_EMP"
           grep -qF "**Stage:** No Tests Collected" "$RPT_EMP"
           grep -qF "**Cleaned Records:** Not executed" "$RPT_EMP"
 
           node run-demo.mjs --simulate-invalid-reporter
-          RPT_INV="blu-result/bluapi/reports/run test (5).md"
+          RPT_INV="blu-result/bluapi/reports/run test (6).md"
           grep -qF "**Overall Status:** BLOCKED" "$RPT_INV"
           grep -qF "**Stage:** Runner Failure" "$RPT_INV"
 
+          node run-demo.mjs --simulate-invalid-entry
+          RPT_MID="blu-result/bluapi/reports/run test (7).md"
+          grep -qF "**Overall Status:** BLOCKED" "$RPT_MID"
+          grep -qF "**Stage:** Runner Failure" "$RPT_MID"
+
           node run-demo.mjs --simulate-nonzero-exit
-          RPT_NZ="blu-result/bluapi/reports/run test (6).md"
+          RPT_NZ="blu-result/bluapi/reports/run test (8).md"
           grep -qF "**Overall Status:** BLOCKED" "$RPT_NZ"
+          grep -qF "**Endpoints Tested:** 0 (0%)" "$RPT_NZ"
+          grep -qF "**UI Mismatch Verification:** 0/3 (0%)" "$RPT_NZ"
+          grep -qF "**Passed:** 0" "$RPT_NZ"
+          grep -qF "**Observed (not accepted):** 24 passed" "$RPT_NZ"
           grep -qF "**Stage:** Runner Failure" "$RPT_NZ"
 
           node run-demo.mjs --simulate-runner-failure
-          RPT_RF="blu-result/bluapi/reports/run test (7).md"
+          RPT_RF="blu-result/bluapi/reports/run test (9).md"
           grep -qF "**Overall Status:** BLOCKED" "$RPT_RF"
           grep -qF "**Stage:** Runner Failure" "$RPT_RF"
 
           node run-demo.mjs --simulate-redaction-injection
-          RPT_INJ="blu-result/bluapi/reports/run test (8).md"
+          RPT_INJ="blu-result/bluapi/reports/run test (10).md"
           grep -qF "**Overall Status:** FAIL" "$RPT_INJ"
-          ! grep -qF "secret_csrf_val" "$RPT_INJ"
-          ! grep -qF "nested_sec_99" "$RPT_INJ"
+          for sec in secret_csrf_val nested_sec_99 e2e_arr_1 e2e_obj_2 e2e_quote_3 e2e_sess_4; do
+            ! grep -qF "$sec" "$RPT_INJ"
+          done
           test "$(grep -c '^- \*\*Overall Status:\*\*' "$RPT_INJ")" -eq 1
+
+          node run-demo.mjs --simulate-fail
+          RPT_FAIL="blu-result/bluapi/reports/run test (11).md"
+          grep -qF "**Overall Status:** FAIL" "$RPT_FAIL"
+          grep -qF "Partial cleanup" "$RPT_FAIL"
+          grep -F "| \`EP-005\` |" "$INV" | grep -qF "\`FAIL\`"
+
+          node run-demo.mjs --simulate-partial
+          RPT_PART="blu-result/bluapi/reports/run test (12).md"
+          grep -qF "**Overall Status:** partial" "$RPT_PART"
+          grep -qF "### Unmapped Test:" "$RPT_PART"
+          grep -qF "### Missing / Non-Executed Required Test: \`T-020\`" "$RPT_PART"
+
+          node run-demo.mjs --simulate-blocked
+          RPT_BLK="blu-result/bluapi/reports/run test (13).md"
+          grep -qF "**Overall Status:** BLOCKED" "$RPT_BLK"
+          grep -qF "**Stage:** Server Startup" "$RPT_BLK"
+          ! grep -qF "PASS" "$RPT_BLK"

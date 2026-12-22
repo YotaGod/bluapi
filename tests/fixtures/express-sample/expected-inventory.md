@@ -17,7 +17,8 @@
 - **Public Endpoints:** 2
 - **Protected Endpoints:** 3
 - **UI Blind-Spot Mismatches Found:** 3
-- **Unverified Contract Items:** 0
+- **Unverified Static Contract Items:** 0
+- **Non-PASS Endpoints:** 0
 
 ## Endpoint Index
 

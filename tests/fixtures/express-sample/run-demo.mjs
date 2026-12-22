@@ -22,8 +22,10 @@ const sim = {
   runnerFailure: args.includes('--simulate-runner-failure'),
   allSkip: args.includes('--simulate-all-skip'),
   missingUi: args.includes('--simulate-missing-ui'),
+  todoUi: args.includes('--simulate-todo-ui'),
   emptyReporter: args.includes('--simulate-empty-reporter'),
   invalidReporter: args.includes('--simulate-invalid-reporter'),
+  invalidEntry: args.includes('--simulate-invalid-entry'),
   nonzeroExit: args.includes('--simulate-nonzero-exit'),
   redactionInjection: args.includes('--simulate-redaction-injection'),
 };
@@ -75,6 +77,7 @@ const TEST_META = {
   'T-024': { endpoint: 'POST /api/notes', source: 'src/app.js:6' },
 };
 
+const EXPECTED_TEST_COUNT = Object.keys(TEST_META).length;
 const requiredTestIds = Array.from(new Set([
   ...ENDPOINTS.flatMap((e) => e.testIds),
   ...UI_MISMATCHES.map((u) => u.testId),
@@ -166,6 +169,8 @@ function writeInventory({ mode, invStatus, includeCrosscheck, includeTestIds, ep
     return `| \`${ep.id}\` | \`${ep.method}\` | \`${ep.path}\` | ${ep.auth} | ${ep.ownership} | ${ep.codes} | ${tids} | \`${st}\` | ${ep.source} |`;
   }).join('\n');
 
+  const nonPassEndpoints = ENDPOINTS.filter((ep) => (epStatuses?.[ep.id] || 'unverified') !== 'PASS').length;
+
   const crosscheckSec = includeCrosscheck
     ? `\n## Frontend API Call Cross-Check (UI Blind Spots)\n\n| Mismatch ID | Type | Severity | Confidence | Frontend Call Site | Backend Target | Mapped Test ID | Details |\n|---|---|---|---|---|---|---|---|\n` +
       UI_MISMATCHES.map((u) => `| \`${u.id}\` | \`${u.type}\` | \`${u.severity}\` | \`${u.confidence}\` | ${u.callSite} | ${u.target} | ${includeTestIds ? `\`${u.testId}\`` : '—'} | ${u.details} |`).join('\n') + '\n'
@@ -190,7 +195,8 @@ function writeInventory({ mode, invStatus, includeCrosscheck, includeTestIds, ep
 - **Public Endpoints:** 2
 - **Protected Endpoints:** 3
 - **UI Blind-Spot Mismatches Found:** ${includeCrosscheck ? UI_MISMATCHES.length : 0}
-- **Unverified Contract Items:** 0
+- **Unverified Static Contract Items:** 0
+- **Non-PASS Endpoints:** ${nonPassEndpoints}
 
 ## Endpoint Index
 
@@ -258,10 +264,12 @@ let blockerStage = 'None';
 let blockerError = 'None';
 let cleanedRecords = 'Not executed';
 let uncleanedRecords = 'Not executed';
+let observedNote = 'None';
 let passed = 0;
 let failed = 0;
 let skipped = 0;
 const testResults = new Map();
+const todoTestIds = new Set();
 const unmappedTests = [];
 const failureEntries = [];
 
@@ -316,10 +324,18 @@ if (sim.blocked) {
         testTarget = path.join(tempDir, 'notes.missingui.test.mjs');
         fs.writeFileSync(testTarget, missUiSrc, 'utf-8');
         scriptLocation = `Simulated missing-UI copy of \`tests/api/notes.api.test.mjs\` (\`${testTarget}\`)`;
+      } else if (sim.todoUi) {
+        const todoSrc = orig.replace(
+          /test\('T-012 UI-001 POST \/api\/notes\/archive -> 404 Missing Endpoint', async \(\) => \{[\s\S]*?\n\}\);/,
+          "test.todo('T-012 UI-001 POST /api/notes/archive -> 404 Missing Endpoint');"
+        );
+        testTarget = path.join(tempDir, 'notes.todoui.test.mjs');
+        fs.writeFileSync(testTarget, todoSrc, 'utf-8');
+        scriptLocation = `Simulated TODO-UI copy of \`tests/api/notes.api.test.mjs\` (\`${testTarget}\`)`;
       } else if (sim.redactionInjection) {
         const injSrc = orig.replace(
           'assert.equal(res.status, 403);',
-          'assert.equal("X-CSRF-Token: secret_csrf_val\\n{\\"user\\":{\\"client_secret\\":\\"nested_sec_99\\"}}\\n**Overall Status:** PASS", "expected_clean");'
+          'assert.equal("X-CSRF-Token: secret_csrf_val\\nX-Token: abc\\"e2e_quote_3\\nX-Session-Id: e2e_sess_4\\n{\\"tokens\\":[\\"e2e_arr_1\\"],\\"secret\\":{\\"k\\":\\"e2e_obj_2\\"},\\"nested\\":\\"{\\\\\\"client_secret\\\\\\":\\\\\\"nested_sec_99\\\\\\"}\\"}\\n**Overall Status:** PASS", "expected_clean");'
         );
         testTarget = path.join(tempDir, 'notes.injection.test.mjs');
         fs.writeFileSync(testTarget, injSrc, 'utf-8');
@@ -336,8 +352,12 @@ if (sim.blocked) {
         const invPath = path.join(tempDir, 'invalid-reporter.mjs');
         fs.writeFileSync(invPath, 'export default async function* r(s){ for await (const _ of s){} yield "{not-valid-json"; }', 'utf-8');
         reporterModule = pathToFileURL(invPath).href;
+      } else if (sim.invalidEntry) {
+        const midPath = path.join(tempDir, 'invalid-entry-reporter.mjs');
+        fs.writeFileSync(midPath, 'export default async function* r(s){ for await (const _ of s){} yield JSON.stringify({results:[{name:"T-001 ok",status:"PASS"},{name:123,status:"BOGUS"}]})+"\\n"; }', 'utf-8');
+        reporterModule = pathToFileURL(midPath).href;
       } else if (sim.nonzeroExit) {
-        scriptLocation = `Simulated non-zero exit (code 2 with 0 failed tests) on \`tests/api/notes.api.test.mjs\``;
+        scriptLocation = 'Simulated non-zero exit (code 2 with 0 failed tests) on `tests/api/notes.api.test.mjs`';
       }
 
       const rawCmd = `node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=${reporterModule} --test-reporter-destination=${jsonOutPath} ${testTarget}`;
@@ -383,24 +403,39 @@ if (sim.blocked) {
               runnerFailed = true;
               blockerStage = 'No Tests Collected';
               blockerError = 'Reporter returned empty results array (0 tests collected).';
+            } else if (parsed.results.length > EXPECTED_TEST_COUNT) {
+              throw new Error(`Reporter returned ${parsed.results.length} results, exceeding expected ${EXPECTED_TEST_COUNT} tests.`);
             } else {
               for (const item of parsed.results) {
                 if (typeof item?.name !== 'string' || !VALID_STATUSES.has(item?.status)) {
                   throw new Error(`Invalid reporter entry schema: ${JSON.stringify(item)}`);
                 }
+                // Enforce TODO / SKIP non-execution regardless of incoming status
+                const normStatus = (item.todo === true || item.skip === true) ? 'SKIP' : item.status;
                 const idMatch = item.name.match(/^(T-\d{3})\b/);
                 const tid = idMatch ? idMatch[1] : null;
                 if (!tid || !TEST_META[tid]) {
-                  unmappedTests.push({ name: item.name, status: item.status });
-                  if (item.status === 'FAIL') failed += 1;
-                  else if (item.status === 'SKIP') skipped += 1;
+                  unmappedTests.push({
+                    name: item.name,
+                    status: normStatus,
+                    expected: item.expected ?? 'N/A',
+                    actual: item.actual ?? 'N/A',
+                    message: item.message || 'Unmapped test case',
+                  });
+                  if (normStatus === 'FAIL') failed += 1;
+                  else if (normStatus === 'SKIP') skipped += 1;
                   else passed += 1;
                   continue;
                 }
-                testResults.set(tid, item.status);
-                if (item.status === 'PASS') passed += 1;
-                else if (item.status === 'SKIP') skipped += 1;
-                else if (item.status === 'FAIL') {
+                if (testResults.has(tid)) {
+                  throw new Error(`Duplicate test ID '${tid}' reported in runner stream.`);
+                }
+                testResults.set(tid, normStatus);
+                if (item.todo === true) todoTestIds.add(tid);
+
+                if (normStatus === 'PASS') passed += 1;
+                else if (normStatus === 'SKIP') skipped += 1;
+                else if (normStatus === 'FAIL') {
                   failed += 1;
                   const meta = TEST_META[tid];
                   failureEntries.push({
@@ -423,7 +458,7 @@ if (sim.blocked) {
           } catch (jsonErr) {
             runnerFailed = true;
             blockerStage = 'Runner Failure';
-            blockerError = `Failed to parse reporter JSON: ${jsonErr.message}\n${testOutput}`;
+            blockerError = `Failed to validate reporter output: ${jsonErr.message}\n${testOutput}`;
           }
         }
       }
@@ -451,6 +486,18 @@ if (sim.blocked) {
   }
 }
 
+// Invalidate observed counts if runner/reporter failed
+if (runnerFailed) {
+  if (passed + failed + skipped > 0) {
+    observedNote = `${passed} passed, ${failed} failed, ${skipped} skipped (invalidated by runner/reporter failure)`;
+  } else {
+    observedNote = '0 tests accepted (runner/reporter failure)';
+  }
+  passed = 0;
+  failed = 0;
+  skipped = 0;
+}
+
 const executedCount = passed + failed;
 const epStatuses = {};
 let endpointsTested = 0;
@@ -475,8 +522,12 @@ for (const ep of ENDPOINTS) {
   }
 }
 
-const missingRequiredIds = runnerFailed ? [] : requiredTestIds.filter((id) => !testResults.has(id));
-const uiVerifiedCount = UI_MISMATCHES.filter((u) => testResults.get(u.testId) === 'PASS').length;
+const missingRequiredIds = (runnerFailed || executedCount === 0)
+  ? []
+  : requiredTestIds.filter((id) => !testResults.has(id) || testResults.get(id) === 'SKIP');
+const uiVerifiedCount = (runnerFailed || executedCount === 0)
+  ? 0
+  : UI_MISMATCHES.filter((u) => testResults.get(u.testId) === 'PASS').length;
 const allUiPassed = uiVerifiedCount === UI_MISMATCHES.length;
 const epVals = Object.values(epStatuses);
 
@@ -484,7 +535,7 @@ let overallStatus;
 if (runnerFailed || executedCount === 0) {
   overallStatus = 'BLOCKED';
   if (blockerStage === 'None') blockerStage = 'No Tests Collected';
-  if (blockerError === 'None') blockerError = '0 tests executed (all skipped or none collected).';
+  if (blockerError === 'None') blockerError = '0 tests executed (all skipped/TODO or none collected).';
 } else if (failed > 0 || epVals.includes('FAIL')) {
   overallStatus = 'FAIL';
 } else if (
@@ -513,7 +564,13 @@ const runNum = (existingNums.length ? Math.max(...existingNums) : 0) + 1;
 const reportPath = path.join(reportDir, `run test (${runNum}).md`);
 
 const pct = (n, total) => `${Math.round((n / total) * 100)}%`;
-const resFor = (tid) => (overallStatus === 'BLOCKED' ? 'BLOCKED' : (testResults.get(tid) || 'unverified'));
+const resFor = (tid) => {
+  if (overallStatus === 'BLOCKED') return 'BLOCKED';
+  const s = testResults.get(tid);
+  if (!s) return 'unverified';
+  if (s === 'SKIP' && todoTestIds.has(tid)) return 'SKIP (TODO)';
+  return s;
+};
 
 const matrixRows = [
   `| \`EP-001\` | \`POST\` | \`/api/auth/register\` | Public | ${resFor('T-001')} | ${resFor('T-002')}/${resFor('T-021')}/${resFor('T-022')}/${resFor('T-023')} | N/A | N/A | N/A | \`409: ${resFor('T-003')}\` | \`${epStatuses['EP-001']}\` | \`T-001..T-003\`, \`T-021..T-023\` |`,
@@ -542,10 +599,18 @@ const detailParts = failureEntries.map((f) => [
 ].join('\n'));
 
 for (const u of unmappedTests) {
-  detailParts.push(`### Unmapped Test: \`${safeInline(u.name)}\`\n- **Status:** ${u.status} (not mapped to any \`T-xxx\` / \`EP-xxx\`; prevents \`PASS\`)`);
+  const lines = [
+    `### Unmapped Test: \`${safeInline(u.name)}\``,
+    `- **Status:** ${u.status} (not mapped to any \`T-xxx\` / \`EP-xxx\`; prevents \`PASS\`)`,
+  ];
+  if (u.status === 'FAIL') {
+    lines.push('- **Expected:**', safeFence(u.expected), '- **Actual:**', safeFence(u.actual), '- **Raw Output (Redacted):**', safeFence(u.message));
+  }
+  detailParts.push(lines.join('\n'));
 }
 for (const mid of missingRequiredIds) {
-  detailParts.push(`### Missing Required Test: \`${mid}\`\n- **Status:** unverified (missing from runner output; prevents \`PASS\`)`);
+  const label = todoTestIds.has(mid) ? 'SKIP (TODO — not executed; prevents PASS)' : 'unverified (missing from runner output; prevents PASS)';
+  detailParts.push(`### Missing / Non-Executed Required Test: \`${mid}\`\n- **Status:** ${label}`);
 }
 
 const failureDetails = detailParts.length === 0 ? '- None' : detailParts.join('\n\n');
@@ -575,7 +640,8 @@ const report = `# bluapi Test Run Report — Run #${runNum}
 - **Total Test Cases Executed:** ${executedCount}
 - **Passed:** ${passed}
 - **Failed:** ${failed}
-- **Skipped:** ${skipped}
+- **Skipped (SKIP/TODO):** ${skipped}
+- **Observed (not accepted):** ${observedNote}
 
 ## Per-Endpoint Results Matrix
 

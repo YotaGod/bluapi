@@ -9,15 +9,15 @@ blu-result/bluapi/reports/run test (X).md
 **Numbering, Coverage & Aggregation Rules:**
 1. Inspect `blu-result/bluapi/reports/` for existing `run test (<N>).md` files and write `run test (<N + 1>).md` (starting at `1`).
 2. **Coverage Metrics:**
-   - **Executed Tests:** `PASS` + `FAIL` only (`SKIP` is not counted as executed).
+   - **Executed Tests:** `PASS` + `FAIL` only (`SKIP` and `TODO` are not counted as executed).
    - **Endpoints Tested (%):** `(endpoints with >= 1 executed PASS/FAIL test / total endpoints in scope) * 100`.
    - **Fully Verified Endpoints (%):** `(endpoints with Test Status == PASS / total endpoints in scope) * 100`.
    - **UI Mismatch Verification:** `(UI-xxx mapped tests with PASS / total UI-xxx mismatches)`.
 3. **Overall Status Aggregation:**
-   - `0` executed tests (even when `SKIP > 0`) or server/runner/reporter failure -> `BLOCKED`
+   - `0` executed tests (even when `SKIP`/`TODO > 0`) or server/runner/reporter failure -> `BLOCKED` (report verified executed/passed/failed counts as `0` and record any invalidated runner counts under `Observed (not accepted)`)
    - Any executed test case failed -> `FAIL`
-   - `0` failures, but >= 1 `SKIP`, missing required `EP-xxx`/`UI-xxx` test ID, unmapped test, or `partial` endpoint -> `partial`
-   - All endpoints `PASS`, all `UI-xxx` mapped tests `PASS`, `0` failed, `0` skipped, `0` unmapped -> `PASS`
+   - `0` failures, but >= 1 `SKIP`/`TODO`, missing required `EP-xxx`/`UI-xxx` test ID, unmapped test, or `partial`/`unverified` endpoint -> `partial`
+   - All endpoints `PASS`, all `UI-xxx` mapped tests `PASS`, `0` failed, `0` skipped/todo, `0` unmapped -> `PASS`
 4. **GraphQL Error Code Mapping (on HTTP `200`):**
    - `UNAUTHENTICATED` -> `401`
    - `FORBIDDEN` -> `403`
@@ -56,7 +56,8 @@ blu-result/bluapi/reports/run test (X).md
 - **Total Test Cases Executed:** <count>
 - **Passed:** <count>
 - **Failed:** <count>
-- **Skipped:** <count>
+- **Skipped (SKIP/TODO):** <count>
+- **Observed (not accepted):** <None | counts invalidated by runner/reporter failure>
 
 ## Per-Endpoint Results Matrix
 

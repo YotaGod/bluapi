@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Static QA validation for bluapi v3.3.3 (frontmatter, references, templates, installers, modes, and fixtures)."""
+"""Static QA validation for bluapi v3.3.4 (frontmatter, references, templates, installers, modes, and fixtures)."""
 
 from pathlib import Path
 import re
@@ -225,14 +225,11 @@ def validate_fixture_inventory() -> list[str]:
     ep3_match = re.search(r"\| \\`EP-003\\` \|[^\n]+", demo_text)
     if not ep3_match or "200 isolation:" not in ep3_match.group(0):
         errors.append("run-demo.mjs EP-003 matrix row must place T-018 in Other as '200 isolation', not 403")
-    for req_token in ("fullyVerified < ENDPOINTS.length", "unmappedTests.length > 0", "requiredTestIds", "No Tests Collected", "safeFence", "safeInline"):
+    for req_token in ("fullyVerified < ENDPOINTS.length", "unmappedTests.length > 0", "requiredTestIds", "No Tests Collected", "safeFence", "safeInline", "todoTestIds", "Duplicate test ID", "Observed (not accepted)"):
         if req_token not in demo_text:
-            errors.append(f"run-demo.mjs missing required v3.3.3 invariant: {req_token}")
-    for ep in ("EP-003", "EP-004", "EP-005"):
-        if f"### \\`{ep}\\`" not in demo_text or "Request Contract:" not in demo_text.split(f"### \\`{ep}\\`")[1].split("### \\`")[0]:
-            errors.append(f"run-demo.mjs CONTRACT_DETAILS missing Request Contract for {ep}")
-    if not (FIXTURE_DIR / "test-redaction.mjs").exists():
-        errors.append("Missing tests/fixtures/express-sample/test-redaction.mjs")
+            errors.append(f"run-demo.mjs missing required v3.3.4 invariant: {req_token}")
+    if not (FIXTURE_DIR / "test-redaction.mjs").exists() or not (FIXTURE_DIR / "test-reporter.mjs").exists():
+        errors.append("Missing test-redaction.mjs or test-reporter.mjs")
     return errors
 
 

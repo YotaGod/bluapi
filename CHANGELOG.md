@@ -5,6 +5,18 @@ All notable changes to `bluapi` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.3.4] - 2026-12-22
+
+### Changed
+- **TODO Semantics & Runner Failure Report Consistency (`json-reporter.mjs`, `run-demo.mjs`, templates):**
+  - Mapped `event.data.todo` in `json-reporter.mjs` to `SKIP` (with `todo` and `skip` audit flags) and rejected/normalized `todo: true` entries in `run-demo.mjs` so `TODO` tests never satisfy `requiredTestIds`, `UI-xxx` gating, cleanup, or `PASS`.
+  - Computed `uiVerifiedCount` as `0` whenever `runnerFailed || executedCount === 0`, set verified executed/passed/failed counts to `0` on `BLOCKED`, and added `Observed (not accepted)` for invalidated runner outputs.
+  - Added detection for duplicate `T-xxx` IDs, excess results beyond expected tests, mid-stream invalid reporter entries, and `expected`/`actual`/`message` reporting on unmapped `FAIL` tests.
+- **Expanded Non-Scalar & Header Redaction (`redact.mjs`, `test-redaction.mjs`):**
+  - Added balanced JSON array/object/null value redaction under sensitive keys (keeping JSON valid), fixed quoted header values (`X-Token: abc"def`), added `session`/`csrf` headers (`X-Session-Id`) and word-safe `auth`/`accessKey`/`private_key` patterns without false positives on `author`.
+- **Metric Definitions & CI (`api-inventory-template.md`, `report-template.md`, `validate.py`, CI):**
+  - Clarified `Unverified Static Contract Items` vs. `Non-PASS Endpoints`, updated `BLOCKED` and `partial` template rules, and added CI tests for `test.todo`, mid-stream invalid reporter entry, `--simulate-fail`, `--simulate-partial`, and `--simulate-blocked`.
+
 ## [3.3.3] - 2026-12-22
 
 ### Changed

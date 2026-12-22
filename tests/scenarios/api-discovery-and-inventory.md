@@ -1,7 +1,7 @@
 # Scenario: End-to-End API Discovery, UI Cross-Check, Negative/Auth Testing & Honest Reporting
 
 ## Objective
-Verify that `bluapi` (`skills/bluapi/SKILL.md` v3.3.3) executes cleanly across its explicit modes (`discovery-only`, `crosscheck-only`, `generate-only`, `full-run`) on `tests/fixtures/express-sample` and produces order-independent repeatable API tests plus honest `PASS` / `FAIL` / `partial` / `BLOCKED` reports.
+Verify that `bluapi` (`skills/bluapi/SKILL.md` v3.3.4) executes cleanly across its explicit modes (`discovery-only`, `crosscheck-only`, `generate-only`, `full-run`) on `tests/fixtures/express-sample` and produces order-independent repeatable API tests plus honest `PASS` / `FAIL` / `partial` / `BLOCKED` reports.
 
 ## Reproducible Local Run
 
@@ -9,6 +9,7 @@ Verify that `bluapi` (`skills/bluapi/SKILL.md` v3.3.3) executes cleanly across i
 cd tests/fixtures/express-sample
 npm ci --no-audit --no-fund
 node --test test-redaction.mjs
+node --test test-reporter.mjs
 node run-demo.mjs --mode=discovery-only
 node run-demo.mjs --mode=crosscheck-only
 node run-demo.mjs --mode=generate-only
@@ -17,9 +18,11 @@ node run-demo.mjs --simulate-fail
 node run-demo.mjs --simulate-partial
 node run-demo.mjs --simulate-all-skip
 node run-demo.mjs --simulate-missing-ui
+node run-demo.mjs --simulate-todo-ui
 node run-demo.mjs --simulate-runner-failure
 node run-demo.mjs --simulate-empty-reporter
 node run-demo.mjs --simulate-invalid-reporter
+node run-demo.mjs --simulate-invalid-entry
 node run-demo.mjs --simulate-nonzero-exit
 node run-demo.mjs --simulate-redaction-injection
 node run-demo.mjs --simulate-blocked
