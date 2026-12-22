@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import { redactSecrets } from './redact.mjs';
 
 const VALID_MODES = new Set(['discovery-only', 'crosscheck-only', 'generate-only', 'full-run']);
 const args = process.argv.slice(2);
@@ -34,15 +35,64 @@ const UI_MISMATCHES = [
   { id: 'UI-003', type: 'AUTH_MISMATCH', severity: 'High', confidence: 'High', callSite: '`frontend/apiClient.js:31-33` (`DELETE /api/notes/:id`)', target: '`src/routes/notes.js:24`', testId: 'T-013', risk: '401', details: 'Omits `Authorization: Bearer` header required by `src/routes/notes.js:7` (401 risk)' },
 ];
 
+const TEST_META = {
+  'T-001': { endpoint: 'POST /api/auth/register', source: 'src/routes/auth.js:5' },
+  'T-002': { endpoint: 'POST /api/auth/register', source: 'src/routes/auth.js:8' },
+  'T-003': { endpoint: 'POST /api/auth/register', source: 'src/routes/auth.js:11' },
+  'T-004': { endpoint: 'POST /api/auth/login', source: 'src/routes/auth.js:18' },
+  'T-005': { endpoint: 'POST /api/auth/login', source: 'src/routes/auth.js:22' },
+  'T-006': { endpoint: 'GET /api/notes', source: 'src/routes/notes.js:9' },
+  'T-007': { endpoint: 'GET /api/notes', source: 'src/middleware/auth.js:4' },
+  'T-008': { endpoint: 'POST /api/notes', source: 'src/routes/notes.js:14' },
+  'T-009': { endpoint: 'POST /api/notes', source: 'src/routes/notes.js:17' },
+  'T-010': { endpoint: 'POST /api/notes', source: 'src/routes/notes.js:17' },
+  'T-011': { endpoint: 'POST /api/notes', source: 'src/middleware/auth.js:4' },
+  'T-012': { endpoint: 'POST /api/notes/archive', source: 'src/app.js:9' },
+  'T-013': { endpoint: 'DELETE /api/notes/:id', source: 'src/middleware/auth.js:4' },
+  'T-014': { endpoint: 'DELETE /api/notes/:id', source: 'src/routes/notes.js:30' },
+  'T-015': { endpoint: 'DELETE /api/notes/:id', source: 'src/routes/notes.js:27' },
+  'T-016': { endpoint: 'DELETE /api/notes/:id', source: 'src/routes/notes.js:33' },
+  'T-017': { endpoint: 'PUT /api/auth/login', source: 'src/app.js:8' },
+  'T-018': { endpoint: 'GET /api/notes', source: 'src/routes/notes.js:10' },
+};
+
+const CONTRACT_DETAILS = `## Endpoint Contract Details
+
+### \`EP-001\` — \`POST /api/auth/register\`
+- **Source:** \`src/app.js:8\` -> \`src/routes/auth.js:5\`
+- **Auth:** Public
+- **Authorization / Ownership:** None
+- **Request Contract:** Body \`email\` (required — \`src/routes/auth.js:7\`), \`password\` (required, \`length >= 8\` — \`src/routes/auth.js:7\`)
+- **Response Contract:** \`201\` \`{ id, email }\` (\`src/routes/auth.js:15\`), \`400\` \`{ error }\` (\`src/routes/auth.js:8\`), \`409\` \`{ error }\` (\`src/routes/auth.js:11\`)
+
+### \`EP-002\` — \`POST /api/auth/login\`
+- **Source:** \`src/app.js:8\` -> \`src/routes/auth.js:18\`
+- **Auth:** Public
+- **Authorization / Ownership:** None
+- **Request Contract:** Body \`email\` (\`src/routes/auth.js:20\`), \`password\` (\`src/routes/auth.js:21\`)
+- **Response Contract:** \`200\` \`{ token }\` (\`src/routes/auth.js:24\`), \`401\` \`{ error }\` (\`src/routes/auth.js:22\`)
+
+### \`EP-003\` — \`GET /api/notes\`
+- **Source:** \`src/app.js:9\` -> \`src/routes/notes.js:9\`
+- **Auth:** \`Bearer\` token via \`requireAuth\` (\`src/routes/notes.js:7\`, \`src/middleware/auth.js:1\`)
+- **Authorization / Ownership:** Filters \`n.userId === req.user.id\` (\`src/routes/notes.js:10\`)
+- **Response Contract:** \`200\` \`{ items }\` (\`src/routes/notes.js:11\`), \`401\` \`{ error }\` (\`src/middleware/auth.js:4\`)
+
+### \`EP-004\` — \`POST /api/notes\`
+- **Source:** \`src/app.js:9\` -> \`src/routes/notes.js:14\`
+- **Auth:** \`Bearer\` token via \`requireAuth\` (\`src/routes/notes.js:7\`)
+- **Authorization / Ownership:** Sets \`userId: req.user.id\` (\`src/routes/notes.js:19\`)
+- **Request Contract:** Body \`title\` (\`string\`, required — \`src/routes/notes.js:16\`)
+- **Response Contract:** \`201\` \`{ id, title, userId }\` (\`src/routes/notes.js:21\`), \`400\` (\`src/routes/notes.js:17\`), \`401\` (\`src/middleware/auth.js:4\`)
+
+### \`EP-005\` — \`DELETE /api/notes/:id\`
+- **Source:** \`src/app.js:9\` -> \`src/routes/notes.js:24\`
+- **Auth:** \`Bearer\` token via \`requireAuth\` (\`src/routes/notes.js:7\`)
+- **Authorization / Ownership:** Owner only (\`existing.userId !== req.user.id\` -> \`403\`, \`src/routes/notes.js:29-31\`)
+- **Response Contract:** \`204\` (\`src/routes/notes.js:33\`), \`401\` (\`src/middleware/auth.js:4\`), \`403\` (\`src/routes/notes.js:30\`), \`404\` (\`src/routes/notes.js:27\`)`;
+
 function formatTimestamp(d = new Date()) {
   return d.toISOString().replace('T', ' ').slice(0, 19) + ' UTC';
-}
-
-function redactSecrets(text) {
-  return text
-    .replace(/Bearer\s+[A-Za-z0-9._~+/-]+=*/gi, 'Bearer ***REDACTED***')
-    .replace(/("password"\s*:\s*)"[^"]*"/gi, '$1"***REDACTED***"')
-    .replace(/(x-api-key\s*:\s*)[^\s\r\n]+/gi, '$1***REDACTED***');
 }
 
 function writeInventory({ mode, invStatus, includeCrosscheck, includeTestIds, epStatuses }) {
@@ -85,6 +135,8 @@ function writeInventory({ mode, invStatus, includeCrosscheck, includeTestIds, ep
 |---|---|---|---|---|---|---|---|---|
 ${rows}
 ${crosscheckSec}
+${CONTRACT_DETAILS}
+
 ## Removed / Moved Endpoints
 - None
 `;
@@ -107,7 +159,6 @@ if (modeArg === 'generate-only') {
   process.exit(0);
 }
 
-// Stage 2 Draft -> Stage 3 Cross-Checked before Stage 5 execution
 writeInventory({ mode: 'full-run', invStatus: 'Draft', includeCrosscheck: false, includeTestIds: false });
 writeInventory({ mode: 'full-run', invStatus: 'Cross-Checked', includeCrosscheck: true, includeTestIds: true });
 
@@ -138,14 +189,17 @@ const port = await getFreePort();
 const baseUrl = `http://127.0.0.1:${port}`;
 let overallStatus = 'BLOCKED';
 let commandExecuted = 'Not executed';
+let scriptLocation = '`tests/api/notes.api.test.mjs`';
 let testOutput = '';
 let blockerStage = 'None';
 let blockerError = 'None';
-let cleanupSummary = 'Not executed';
+let cleanedRecords = 'Not executed';
+let uncleanedRecords = 'Not executed';
 let passed = 0;
 let failed = 0;
 let skipped = 0;
 const testResults = new Map();
+const failureEntries = [];
 
 if (simulateBlocked) {
   blockerStage = 'Server Startup';
@@ -161,7 +215,7 @@ if (simulateBlocked) {
   serverProc.stdout.on('data', (d) => { serverLogs += d.toString(); });
   serverProc.stderr.on('data', (d) => { serverLogs += d.toString(); });
 
-  let tempTestDir = '';
+  let tempDir = '';
   let testTarget = 'tests/api/notes.api.test.mjs';
 
   try {
@@ -172,41 +226,72 @@ if (simulateBlocked) {
       blockerError = `Server failed health-check within 15s.\n${serverLogs}`;
       testOutput = blockerError;
     } else {
+      tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bluapi-run-'));
+      const jsonOutPath = path.join(tempDir, 'results.json');
+
       if (simulateFail) {
-        tempTestDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bluapi-fail-'));
         const orig = fs.readFileSync(path.join(fixtureDir, testTarget), 'utf-8');
-        const broken = orig.replace(
-          "test('T-014 EP-005 DELETE /api/notes/:id (User B) -> 403 IDOR Forbidden', async () => {\n  const userA = await setupUser('idora');\n  const userB = await setupUser('idorb');\n  const note = await createNote(userA.token);\n  try {\n    const res = await api('DELETE', `/api/notes/${note.id}`, userB.token);\n    assert.equal(res.status, 403);",
-          "test('T-014 EP-005 DELETE /api/notes/:id (User B) -> 403 IDOR Forbidden', async () => {\n  const userA = await setupUser('idora');\n  const userB = await setupUser('idorb');\n  const note = await createNote(userA.token);\n  try {\n    const res = await api('DELETE', `/api/notes/${note.id}`, userB.token);\n    assert.equal(res.status, 200); // simulated failing expectation"
-        );
-        const failFile = path.join(tempTestDir, 'notes.fail.test.mjs');
+        const broken = orig.replace('assert.equal(res.status, 403);', 'assert.equal(res.status, 200); // simulated failing expectation');
+        const failFile = path.join(tempDir, 'notes.fail.test.mjs');
         fs.writeFileSync(failFile, broken, 'utf-8');
         testTarget = failFile;
+        scriptLocation = `Simulated failing copy of \`tests/api/notes.api.test.mjs\` (\`${failFile}\`)`;
       }
 
-      commandExecuted = `node --test ${path.basename(testTarget)}`;
-      const res = spawnSync(process.execPath, ['--test', testTarget], {
-        cwd: fixtureDir,
-        env: { ...process.env, API_BASE_URL: baseUrl },
-        encoding: 'utf-8',
-      });
-      testOutput = redactSecrets(`${res.stdout || ''}\n${res.stderr || ''}`.trim());
-      cleanupSummary = 'Per-test created notes deleted in finally/DELETE T-016; in-memory store terminated with server process.';
+      const displayCmd = `node --test --test-reporter=spec ${simulateFail ? path.basename(testTarget) : testTarget}`;
+      commandExecuted = `\`${displayCmd}\``;
 
-      for (const line of testOutput.split(/\r?\n/)) {
-        const m = line.match(/^\s*([✔✖]|ok|not ok)\s+(T-\d{3})\b/);
-        if (m) {
-          const ok = m[1] === '✔' || m[1] === 'ok';
-          testResults.set(m[2], ok ? 'PASS' : 'FAIL');
+      const res = spawnSync(
+        process.execPath,
+        [
+          '--test',
+          '--test-reporter=spec',
+          '--test-reporter-destination=stdout',
+          '--test-reporter=./json-reporter.mjs',
+          `--test-reporter-destination=${jsonOutPath}`,
+          testTarget,
+        ],
+        {
+          cwd: fixtureDir,
+          env: { ...process.env, API_BASE_URL: baseUrl },
+          encoding: 'utf-8',
+        }
+      );
+
+      testOutput = redactSecrets(`${res.stdout || ''}\n${res.stderr || ''}`.trim());
+
+      if (fs.existsSync(jsonOutPath)) {
+        const parsed = JSON.parse(fs.readFileSync(jsonOutPath, 'utf-8'));
+        for (const item of parsed.results || []) {
+          const idMatch = item.name.match(/^(T-\d{3})\b/);
+          const tid = idMatch ? idMatch[1] : item.name;
+          testResults.set(tid, item.status);
+          if (item.status === 'PASS') passed += 1;
+          else if (item.status === 'SKIP') skipped += 1;
+          else if (item.status === 'FAIL') {
+            failed += 1;
+            const meta = TEST_META[tid] || { endpoint: 'Unknown', source: 'Unknown' };
+            failureEntries.push({
+              tid,
+              endpoint: meta.endpoint,
+              expected: item.expected ?? 'See error message',
+              actual: item.actual ?? 'See error message',
+              source: meta.source,
+              message: redactSecrets(item.message || 'Test failed'),
+            });
+          }
         }
       }
 
-      const passMatch = testOutput.match(/\bpass\s+(\d+)/i);
-      const failMatch = testOutput.match(/\bfail\s+(\d+)/i);
-      const skipMatch = testOutput.match(/\bskipped\s+(\d+)/i);
-      passed = passMatch ? Number(passMatch[1]) : 0;
-      failed = failMatch ? Number(failMatch[1]) : 0;
-      skipped = skipMatch ? Number(skipMatch[1]) : 0;
+      const cleanupIds = ['T-006', 'T-008', 'T-013', 'T-014', 'T-016', 'T-018'];
+      const cleanupFailed = cleanupIds.filter((id) => testResults.get(id) !== 'PASS');
+      if (cleanupFailed.length === 0) {
+        cleanedRecords = 'Verified HTTP 204 cleanup on all note-creating tests (`T-006`, `T-008`, `T-013`, `T-014`, `T-016`, `T-018`).';
+        uncleanedRecords = 'None';
+      } else {
+        cleanedRecords = `Partial cleanup (${cleanupIds.length - cleanupFailed.length}/${cleanupIds.length} cleanup-bearing tests passed).`;
+        uncleanedRecords = `Check cleanup for: ${cleanupFailed.join(', ')} (in-memory store terminated with server).`;
+      }
 
       if (passed + failed === 0) overallStatus = 'BLOCKED';
       else if (failed > 0 || res.status !== 0) overallStatus = 'FAIL';
@@ -215,7 +300,7 @@ if (simulateBlocked) {
     }
   } finally {
     serverProc.kill('SIGTERM');
-    if (tempTestDir) fs.rmSync(tempTestDir, { recursive: true, force: true });
+    if (tempDir) fs.rmSync(tempDir, { recursive: true, force: true });
   }
 }
 
@@ -233,7 +318,7 @@ for (const ep of ENDPOINTS) {
   } else {
     endpointsTested += 1;
     if (outcomes.includes('FAIL')) epStatuses[ep.id] = 'FAIL';
-    else if (outcomes.length < ep.testIds.length) epStatuses[ep.id] = 'partial';
+    else if (outcomes.includes('SKIP') || outcomes.length < ep.testIds.length) epStatuses[ep.id] = 'partial';
     else {
       epStatuses[ep.id] = 'PASS';
       fullyVerified += 1;
@@ -257,7 +342,7 @@ const resFor = (tid) => (overallStatus === 'BLOCKED' ? 'BLOCKED' : (testResults.
 const matrixRows = [
   `| \`EP-001\` | \`POST\` | \`/api/auth/register\` | Public | ${resFor('T-001')} | ${resFor('T-002')} | N/A | N/A | N/A | \`409: ${resFor('T-003')}\` | \`${epStatuses['EP-001']}\` | \`T-001..T-003\` |`,
   `| \`EP-002\` | \`POST\` | \`/api/auth/login\` | Public | ${resFor('T-004')} | N/A | ${resFor('T-005')} | N/A | N/A | \`404: ${resFor('T-017')}\` | \`${epStatuses['EP-002']}\` | \`T-004..T-005\`, \`T-017\` |`,
-  `| \`EP-003\` | \`GET\` | \`/api/notes\` | Bearer | ${resFor('T-006')} | N/A | ${resFor('T-007')} | ${resFor('T-018')} | N/A | — | \`${epStatuses['EP-003']}\` | \`T-006..T-007\`, \`T-018\` |`,
+  `| \`EP-003\` | \`GET\` | \`/api/notes\` | Bearer | ${resFor('T-006')} | N/A | ${resFor('T-007')} | N/A | N/A | \`200 isolation: ${resFor('T-018')}\` | \`${epStatuses['EP-003']}\` | \`T-006..T-007\`, \`T-018\` |`,
   `| \`EP-004\` | \`POST\` | \`/api/notes\` | Bearer | ${resFor('T-008')} | ${resFor('T-009')}/${resFor('T-010')} | ${resFor('T-011')} | N/A | N/A | — | \`${epStatuses['EP-004']}\` | \`T-008..T-011\` |`,
   `| \`EP-005\` | \`DELETE\` | \`/api/notes/:id\` | Bearer | ${resFor('T-016')} | N/A | ${resFor('T-013')} | ${resFor('T-014')} | ${resFor('T-015')} | — | \`${epStatuses['EP-005']}\` | \`T-013..T-016\` |`,
 ].join('\n');
@@ -268,10 +353,19 @@ const uiRows = UI_MISMATCHES.map((u) => {
   return `| \`${u.id}\` | \`${u.testId}\` | ${u.callSite} | \`${u.risk}\` | ${outcome} |`;
 }).join('\n');
 
-const failedIds = Array.from(testResults.entries()).filter(([, v]) => v === 'FAIL').map(([k]) => k);
-const failureDetails = failedIds.length === 0
+const failureDetails = failureEntries.length === 0
   ? '- None'
-  : failedIds.map((tid) => `### ${tid}\n- **Status:** FAIL\n- **Source Reference:** \`src/routes/notes.js:24\`\n- **Raw Error:** See \`Raw Runner Output (Redacted)\` below.`).join('\n\n');
+  : failureEntries.map((f) => [
+      `### ${f.tid}`,
+      `- **Endpoint:** \`${f.endpoint}\``,
+      `- **Expected:** ${f.expected}`,
+      `- **Actual:** ${f.actual}`,
+      `- **Source Reference:** \`${f.source}\``,
+      `- **Raw Output (Redacted):**`,
+      '```text',
+      f.message,
+      '```',
+    ].join('\n')).join('\n\n');
 
 const report = `# bluapi Test Run Report — Run #${runNum}
 
@@ -285,8 +379,8 @@ const report = `# bluapi Test Run Report — Run #${runNum}
 - **Base URL:** ${baseUrl}
 - **Test Runner:** Node built-in test runner
 - **New Test Dependencies Added:** None
-- **Test Script Location:** \`tests/api/notes.api.test.mjs\`
-- **Command Executed:** \`${commandExecuted}\`
+- **Test Script Location:** ${scriptLocation}
+- **Command Executed:** ${commandExecuted}
 - **Overall Status:** ${overallStatus}
 
 ## Endpoint & UI Cross-Check Summary
@@ -316,8 +410,8 @@ ${uiRows}
 ${failureDetails}
 
 ## Data Cleanup Status
-- **Cleaned Records:** ${cleanupSummary}
-- **Uncleaned Records (if any):** None
+- **Cleaned Records:** ${cleanedRecords}
+- **Uncleaned Records (if any):** ${uncleanedRecords}
 
 ## Server / Environment Blockers (When Status is BLOCKED)
 - **Stage:** ${blockerStage}

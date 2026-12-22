@@ -3,7 +3,7 @@ name: bluapi
 description: Discovers backend API contracts, cross-checks frontend API calls for UI blind spots, generates and executes negative and auth API tests, and writes honest execution reports. Use when verifying REST or GraphQL APIs, catching frontend-to-backend mismatches, or testing auth, ownership, and validation boundaries.
 license: MIT
 metadata:
-  version: "3.3.0"
+  version: "3.3.1"
   author: "bluapi"
 ---
 

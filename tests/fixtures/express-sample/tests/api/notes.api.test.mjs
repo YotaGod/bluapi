@@ -85,7 +85,8 @@ test('T-006 EP-003 GET /api/notes -> 200 Happy Path (returns own notes)', async 
     assert.ok(Array.isArray(body.items));
     assert.ok(body.items.some((n) => n.id === note.id && n.userId === userA.creds.email));
   } finally {
-    await api('DELETE', `/api/notes/${note.id}`, userA.token);
+    const del = await api('DELETE', `/api/notes/${note.id}`, userA.token);
+    assert.equal(del.status, 204);
   }
 });
 
@@ -103,7 +104,8 @@ test('T-008 EP-004 POST /api/notes -> 201 Happy Path (binds userId to User A)', 
     assert.equal(note.title, 'Created Note');
     assert.equal(note.userId, userA.creds.email);
   } finally {
-    await api('DELETE', `/api/notes/${note.id}`, userA.token);
+    const del = await api('DELETE', `/api/notes/${note.id}`, userA.token);
+    assert.equal(del.status, 204);
   }
 });
 
@@ -137,7 +139,8 @@ test('T-013 UI-003 EP-005 DELETE /api/notes/:id -> 401 Unauthenticated', async (
     const res = await api('DELETE', `/api/notes/${note.id}`, null);
     assert.equal(res.status, 401);
   } finally {
-    await api('DELETE', `/api/notes/${note.id}`, userA.token);
+    const del = await api('DELETE', `/api/notes/${note.id}`, userA.token);
+    assert.equal(del.status, 204);
   }
 });
 
@@ -149,7 +152,8 @@ test('T-014 EP-005 DELETE /api/notes/:id (User B) -> 403 IDOR Forbidden', async 
     const res = await api('DELETE', `/api/notes/${note.id}`, userB.token);
     assert.equal(res.status, 403);
   } finally {
-    await api('DELETE', `/api/notes/${note.id}`, userA.token);
+    const del = await api('DELETE', `/api/notes/${note.id}`, userA.token);
+    assert.equal(del.status, 204);
   }
 });
 
@@ -181,6 +185,7 @@ test('T-018 EP-003 GET /api/notes (User B) -> 200 excludes User A notes (ownersh
     const body = await res.json();
     assert.equal(body.items.some((n) => n.id === noteA.id), false);
   } finally {
-    await api('DELETE', `/api/notes/${noteA.id}`, userA.token);
+    const del = await api('DELETE', `/api/notes/${noteA.id}`, userA.token);
+    assert.equal(del.status, 204);
   }
 });

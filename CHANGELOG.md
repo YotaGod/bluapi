@@ -5,6 +5,18 @@ All notable changes to `bluapi` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.3.1] - 2026-12-22
+
+### Changed
+- **Deterministic Runner Parser & Report Accuracy (`tests/fixtures/express-sample/`):**
+  - Added `json-reporter.mjs` (`node --test --test-reporter=spec` + structured JSON event stream) so per-test `PASS`/`FAIL`/`SKIP` and `expected`/`actual` values parse identically across Node 22 and Node 26.
+  - Moved `T-018` (`GET /api/notes` User B `200` isolation) from the `403` column to `Other` (`200 isolation: PASS`).
+  - Replaced hardcoded `Failure & Error Details` with per-test `{ endpoint, expected, actual, source }` metadata and honest simulated script location for `--simulate-fail`.
+  - Asserted `204` on `DELETE` cleanup in `notes.api.test.mjs`, tracked cleanup dynamically, expanded `redactSecrets()` to redact email tokens (`@`), `Cookie`, `Set-Cookie`, JSON `token`, and `x-api-key`, and added `## Endpoint Contract Details` to generated inventories.
+- **Labels, Validator & CI:**
+  - Relabeled Section 6 in `api-test-patterns.md` to clarify Go is a router wiring template.
+  - Added redaction unit test (`tests/fixtures/express-sample/test-redaction.mjs`) and strengthened `tests/validate.py` and `.github/workflows/validate.yml`.
+
 ## [3.3.0] - 2026-12-22
 
 ### Changed

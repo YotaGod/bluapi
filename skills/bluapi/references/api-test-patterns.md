@@ -199,7 +199,7 @@ def test_multipart_with_csrf_and_api_key(client: httpx.Client, csrf_cookie: dict
 
 ---
 
-## 6. Complete PHP (Laravel PHPUnit / Pest), Go (`go test`) & GraphQL Examples
+## 6. PHP (Laravel PHPUnit / Pest), Go (Router Wiring Template) & GraphQL Examples
 
 ### PHP (Laravel Pest — `tests/Feature/ApiNotesTest.php`)
 Run with: `php artisan test --filter=ApiNotesTest`

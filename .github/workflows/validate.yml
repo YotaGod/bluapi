@@ -222,6 +222,10 @@ jobs:
           ! grep -qF "| \`PASS\` |" "$INV"
           test ! -d "blu-result/bluapi/reports"
 
+      - name: Run redaction unit test
+        working-directory: tests/fixtures/express-sample
+        run: node --test test-redaction.mjs
+
       - name: Verify full-run PASS (18 independent tests, Finalized inventory, full report)
         working-directory: tests/fixtures/express-sample
         shell: bash
@@ -231,6 +235,7 @@ jobs:
           INV="blu-result/bluapi/api-inventory.md"
           RPT="blu-result/bluapi/reports/run test (1).md"
           grep -qF "**Inventory Status:** \`Finalized\`" "$INV"
+          grep -qF "## Endpoint Contract Details" "$INV"
           test -f "$RPT"
           for sec in "## Metadata" "## Endpoint & UI Cross-Check Summary" "## Per-Endpoint Results Matrix" "## UI Blind-Spot Mismatch Results" "## Failure & Error Details" "## Data Cleanup Status" "## Server / Environment Blockers" "## Raw Runner Output (Redacted)"; do
             grep -qF "$sec" "$RPT"
@@ -240,6 +245,7 @@ jobs:
           grep -qF "**Fully Verified Endpoints (Contract Coverage):** 5 (100%)" "$RPT"
           grep -qF "**Passed:** 18" "$RPT"
           grep -qF "**Failed:** 0" "$RPT"
+          grep -F "| \`EP-003\` |" "$RPT" | grep -qF "200 isolation: PASS"
 
       - name: Verify FAIL path (--simulate-fail) produces honest FAIL report & inventory
         working-directory: tests/fixtures/express-sample
@@ -253,6 +259,9 @@ jobs:
           grep -qF "**Overall Status:** FAIL" "$RPT2"
           grep -qF "**Failed:** 1" "$RPT2"
           grep -qF "### T-014" "$RPT2"
+          grep -qF "**Expected:**" "$RPT2"
+          grep -qF "**Actual:**" "$RPT2"
+          grep -qF "Simulated failing copy" "$RPT2"
           grep -F "| \`EP-005\` |" "$INV" | grep -qF "\`FAIL\`"
           ! grep -F "| \`EP-005\` |" "$INV" | grep -qF "\`PASS\`"
 

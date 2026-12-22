@@ -214,6 +214,13 @@ def validate_fixture_inventory() -> list[str]:
         total_lines = len(target.read_text(encoding="utf-8").splitlines())
         if line_num < 1 or line_num > total_lines:
             errors.append(f"Fixture citation {rel_file}:{line_num} out of range (1..{total_lines})")
+
+    demo_text = (FIXTURE_DIR / "run-demo.mjs").read_text(encoding="utf-8")
+    ep3_match = re.search(r"\| \\`EP-003\\` \|[^\n]+", demo_text)
+    if not ep3_match or "200 isolation:" not in ep3_match.group(0):
+        errors.append("run-demo.mjs EP-003 matrix row must place T-018 in Other as '200 isolation', not 403")
+    if not (FIXTURE_DIR / "test-redaction.mjs").exists():
+        errors.append("Missing tests/fixtures/express-sample/test-redaction.mjs")
     return errors
 
 

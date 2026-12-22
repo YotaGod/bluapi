@@ -1,7 +1,7 @@
 # Scenario: End-to-End API Discovery, UI Cross-Check, Negative/Auth Testing & Honest Reporting
 
 ## Objective
-Verify that `bluapi` (`skills/bluapi/SKILL.md` v3.3.0) executes cleanly across its explicit modes (`discovery-only`, `crosscheck-only`, `generate-only`, `full-run`) on `tests/fixtures/express-sample` and produces order-independent repeatable API tests plus honest `PASS` / `FAIL` / `BLOCKED` reports.
+Verify that `bluapi` (`skills/bluapi/SKILL.md` v3.3.1) executes cleanly across its explicit modes (`discovery-only`, `crosscheck-only`, `generate-only`, `full-run`) on `tests/fixtures/express-sample` and produces order-independent repeatable API tests plus honest `PASS` / `FAIL` / `BLOCKED` reports.
 
 ## Reproducible Local Run
 
