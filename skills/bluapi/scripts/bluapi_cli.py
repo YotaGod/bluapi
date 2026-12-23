@@ -243,7 +243,7 @@ def validate_artifacts(inv_text: str, rep_text: str) -> list[str]:
     if "## Endpoint Index" not in inv_text:
         errors.append("Inventory missing ## Endpoint Index section")
     overall = re.search(r"^- \*\*Overall Status:\*\* (.+)$", rep_text, re.M)
-    if not overall or overall.group(1).strip() not in ("PASS", "FAIL", "partial", "BLOCKED"):
+    if not overall or not (overall.group(1).strip() in ("PASS", "FAIL", "partial") or overall.group(1).strip().startswith("BLOCKED")):
         errors.append("Report missing or invalid Overall Status")
     return errors
 
@@ -304,13 +304,13 @@ def main() -> int:
         return 0
 
     if args.cmd == "generate":
-        cfg = json.loads(Path(args.config).read_text(encoding="utf-8"))
+        cfg = json.loads(Path(args.config).read_text(encoding="utf-8-sig"))
         out_dir = Path(args.out_dir)
         reports_dir = out_dir / "reports"
         reports_dir.mkdir(parents=True, exist_ok=True)
         base_url = cfg.get("baseUrl", "http://127.0.0.1:8000")
         preflight = check_target_safety(base_url, cfg.get("cwd", "."), bool(cfg.get("allowRemote")), bool(cfg.get("allowProduction")))
-        raw = Path(args.runner_output).read_text(encoding="utf-8") if args.runner_output and Path(args.runner_output).is_file() else ""
+        raw = Path(args.runner_output).read_text(encoding="utf-8-sig") if args.runner_output and Path(args.runner_output).is_file() else ""
         results = normalize_results(raw, args.framework or cfg.get("runnerFramework", "auto")) if (preflight["allowed"] and raw) else []
         by_id = {r["id"]: r for r in results if r.get("id")}
         endpoints = cfg.get("endpoints", [])
@@ -321,7 +321,26 @@ def main() -> int:
         req_passed = sum(1 for tid in required if by_id.get(tid, {}).get("status") == "PASS") if not blocked else 0
         req_failed = sum(1 for tid in required if by_id.get(tid, {}).get("status") == "FAIL") if not blocked else 0
         skipped = sum(1 for tid in required if by_id.get(tid, {}).get("status") in ("SKIP", "TODO"))
-        overall = "BLOCKED" if blocked else ("FAIL" if req_failed > 0 else ("partial" if req_passed < len(required) or skipped > 0 else "PASS"))
+        if blocked:
+            overall = "BLOCKED"
+        elif req_passed == 0 and req_failed == 0 and skipped > 0:
+            overall = "BLOCKED (All Tests Skipped)"
+        elif req_failed > 0:
+            overall = "FAIL"
+        elif req_passed < len(required) or skipped > 0:
+            overall = "partial"
+        else:
+            overall = "PASS"
+
+        ui_verified = 0 if blocked else sum(1 for u in ui_mismatches if u.get("testId") and by_id.get(u["testId"], {}).get("status") == "PASS")
+        ui_pct = round(ui_verified / len(ui_mismatches) * 100) if ui_mismatches else 0
+        ui_rows = []
+        for u in ui_mismatches:
+            tid = u.get("testId", "")
+            u_status = "BLOCKED" if blocked else by_id.get(tid, {}).get("status", "unverified")
+            ui_rows.append(f"| `{u.get('id', 'UI-001')}` | `{tid or '—'}` | {u.get('callSite', '—')} | {u.get('risk', '—')} | `{u_status}` |")
+        if not ui_rows:
+            ui_rows.append("| None | — | — | — | — |")
 
         ep_rows = []
         matrix_rows = []
@@ -411,7 +430,7 @@ def main() -> int:
 - **Total Endpoints in Scope:** {len(endpoints)}
 - **Endpoints Tested:** {tested} ({round(tested / len(endpoints) * 100) if endpoints else 0}%)
 - **Fully Verified Endpoints (Contract Coverage):** {fully} ({round(fully / len(endpoints) * 100) if endpoints else 0}%)
-- **UI Mismatch Verification:** 0/{len(ui_mismatches)} (0%)
+- **UI Mismatch Verification:** {ui_verified}/{len(ui_mismatches)} ({ui_pct}%)
 - **UI Blind-Spot Mismatches Detected:** {len(ui_mismatches)}
 - **Total Test Cases Executed:** {req_passed + req_failed}
 - **Required Tests Executed:** {req_passed + req_failed}/{len(required)}
@@ -435,7 +454,7 @@ def main() -> int:
 
 | Mismatch ID | Mapped Test ID | Frontend Call Site | Expected Risk | Direct API Test Outcome |
 |---|---|---|---|---|
-| None | — | — | — | — |
+{chr(10).join(ui_rows)}
 
 ## Failure & Error Details
 
