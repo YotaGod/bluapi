@@ -248,6 +248,9 @@ jobs:
           grep -qF "**Fully Verified Endpoints (Contract Coverage):** 5 (100%)" "$RPT"
           grep -qF "**UI Mismatch Verification:** 3/3 (100%)" "$RPT"
           grep -qF "**Passed:** 24" "$RPT"
+          grep -qF "**Required Tests Executed:** 24/24" "$RPT"
+          grep -qF "**Required Tests Passed:** 24/24" "$RPT"
+          grep -qF "**Unmapped Tests Passed:** 0" "$RPT"
           grep -qF "**Failed:** 0" "$RPT"
           grep -qF "**Skipped (SKIP/TODO):** 0" "$RPT"
           grep -F "| \`EP-003\` |" "$RPT" | grep -qF "200 isolation: PASS"
@@ -262,6 +265,8 @@ jobs:
           node run-demo.mjs --simulate-all-skip
           RPT_SKIP="blu-result/bluapi/reports/run test (2).md"
           grep -qF "**Overall Status:** BLOCKED" "$RPT_SKIP"
+          grep -qF "**Stage:** All Tests Skipped" "$RPT_SKIP"
+          ! grep -qF "**Stage:** No Tests Collected" "$RPT_SKIP"
           grep -qF "**Endpoints Tested:** 0 (0%)" "$RPT_SKIP"
           grep -qF "**Total Test Cases Executed:** 0" "$RPT_SKIP"
           grep -qF "**Skipped (SKIP/TODO):** 24" "$RPT_SKIP"
@@ -280,6 +285,10 @@ jobs:
           RPT_UI="blu-result/bluapi/reports/run test (4).md"
           grep -qF "**Overall Status:** partial" "$RPT_UI"
           grep -qF "**UI Mismatch Verification:** 2/3 (67%)" "$RPT_UI"
+          grep -qF "**Required Tests Executed:** 23/24" "$RPT_UI"
+          grep -qF "**Required Tests Passed:** 23/24" "$RPT_UI"
+          grep -qF "**Passed:** 23" "$RPT_UI"
+          grep -qF "**Unmapped Tests Passed:** 1" "$RPT_UI"
           grep -F "| \`UI-001\` |" "$RPT_UI" | grep -qF "unverified"
           grep -qF "### Missing / Non-Executed Required Test: \`T-012\`" "$RPT_UI"
 
@@ -287,6 +296,7 @@ jobs:
           RPT_EMP="blu-result/bluapi/reports/run test (5).md"
           grep -qF "**Overall Status:** BLOCKED" "$RPT_EMP"
           grep -qF "**Stage:** No Tests Collected" "$RPT_EMP"
+          grep -qF "**Observed (not accepted):** 0 tests accepted: no tests collected (empty reporter)" "$RPT_EMP"
           grep -qF "**Cleaned Records:** Not executed" "$RPT_EMP"
 
           node run-demo.mjs --simulate-invalid-reporter
@@ -305,7 +315,8 @@ jobs:
           grep -qF "**Endpoints Tested:** 0 (0%)" "$RPT_NZ"
           grep -qF "**UI Mismatch Verification:** 0/3 (0%)" "$RPT_NZ"
           grep -qF "**Passed:** 0" "$RPT_NZ"
-          grep -qF "**Observed (not accepted):** 24 passed" "$RPT_NZ"
+          grep -qF "**Observed (not accepted):** 24 mapped passed" "$RPT_NZ"
+          grep -qF "invalidated: runner failure" "$RPT_NZ"
           grep -qF "**Stage:** Runner Failure" "$RPT_NZ"
 
           node run-demo.mjs --simulate-runner-failure
@@ -316,7 +327,7 @@ jobs:
           node run-demo.mjs --simulate-redaction-injection
           RPT_INJ="blu-result/bluapi/reports/run test (10).md"
           grep -qF "**Overall Status:** FAIL" "$RPT_INJ"
-          for sec in secret_csrf_val nested_sec_99 e2e_arr_1 e2e_obj_2 e2e_quote_3 e2e_sess_4; do
+          for sec in secret_csrf_val e2e_quote_3 e2e_sess_4 e2e_bearer_5 suffix_tail e2e_arr_1 e2e_obj_2 nested_sec_99 esc_arr_6 esc_arr_7 esc_obj_8 esc_tail_9; do
             ! grep -qF "$sec" "$RPT_INJ"
           done
           test "$(grep -c '^- \*\*Overall Status:\*\*' "$RPT_INJ")" -eq 1
@@ -330,6 +341,10 @@ jobs:
           node run-demo.mjs --simulate-partial
           RPT_PART="blu-result/bluapi/reports/run test (12).md"
           grep -qF "**Overall Status:** partial" "$RPT_PART"
+          grep -qF "**Required Tests Executed:** 23/24" "$RPT_PART"
+          grep -qF "**Required Tests Passed:** 23/24" "$RPT_PART"
+          grep -qF "**Passed:** 23" "$RPT_PART"
+          grep -qF "**Unmapped Tests Passed:** 1" "$RPT_PART"
           grep -qF "### Unmapped Test:" "$RPT_PART"
           grep -qF "### Missing / Non-Executed Required Test: \`T-020\`" "$RPT_PART"
 
@@ -337,4 +352,69 @@ jobs:
           RPT_BLK="blu-result/bluapi/reports/run test (13).md"
           grep -qF "**Overall Status:** BLOCKED" "$RPT_BLK"
           grep -qF "**Stage:** Server Startup" "$RPT_BLK"
+          grep -qF "**Observed (not accepted):** 0 tests accepted: server startup failure" "$RPT_BLK"
           ! grep -qF "PASS" "$RPT_BLK"
+
+          node run-demo.mjs --simulate-suite
+          RPT_SUITE="blu-result/bluapi/reports/run test (14).md"
+          grep -qF "**Overall Status:** partial" "$RPT_SUITE"
+          ! grep -qF "**Overall Status:** PASS" "$RPT_SUITE"
+          grep -qF "**Required Tests Passed:** 23/24" "$RPT_SUITE"
+          grep -qF "**Unmapped Tests Passed:** 0" "$RPT_SUITE"
+          grep -qF "### Missing / Non-Executed Required Test: \`T-023\`" "$RPT_SUITE"
+          grep -F "| \`EP-001\` |" "$RPT_SUITE" | grep -qF "PASS/PASS/PASS/unverified"
+          grep -F "| \`EP-004\` |" "$RPT_SUITE" | grep -qF "\`PASS\`"
+
+          node run-demo.mjs --simulate-suite-wrapper
+          RPT_WRAP="blu-result/bluapi/reports/run test (15).md"
+          grep -qF "**Overall Status:** PASS" "$RPT_WRAP"
+          grep -qF "**Total Test Cases Executed:** 24" "$RPT_WRAP"
+          grep -qF "**Required Tests Passed:** 24/24" "$RPT_WRAP"
+          grep -qF "**Unmapped Tests Passed:** 0" "$RPT_WRAP"
+          grep -qF "**Stage:** None" "$RPT_WRAP"
+
+          node run-demo.mjs --simulate-skip-ui
+          RPT_SKIPUI="blu-result/bluapi/reports/run test (16).md"
+          grep -qF "**Overall Status:** partial" "$RPT_SKIPUI"
+          grep -qF "**UI Mismatch Verification:** 2/3 (67%)" "$RPT_SKIPUI"
+          grep -qF "**Skipped (SKIP/TODO):** 1" "$RPT_SKIPUI"
+          grep -qF "**Passed:** 23" "$RPT_SKIPUI"
+          grep -F "| \`UI-001\` |" "$RPT_SKIPUI" | grep -qF "SKIP (explicit)"
+          grep -qF "### Missing / Non-Executed Required Test: \`T-012\`" "$RPT_SKIPUI"
+          grep -qF "SKIP (explicit skip; not executed; prevents PASS)" "$RPT_SKIPUI"
+          ! grep -F "| \`UI-001\` |" "$RPT_SKIPUI" | grep -qF "Confirmed 404"
+
+          node run-demo.mjs --simulate-all-skip-unmapped
+          RPT_ASU="blu-result/bluapi/reports/run test (17).md"
+          grep -qF "**Overall Status:** BLOCKED" "$RPT_ASU"
+          grep -qF "**Stage:** No Required Tests Executed" "$RPT_ASU"
+          grep -qF "**Endpoints Tested:** 0 (0%)" "$RPT_ASU"
+          grep -qF "**Total Test Cases Executed:** 0" "$RPT_ASU"
+          grep -qF "**Required Tests Executed:** 0/24" "$RPT_ASU"
+          grep -qF "**Passed:** 0" "$RPT_ASU"
+          grep -qF "**Observed (not accepted):** 1 unmapped passed" "$RPT_ASU"
+          grep -qF "0 required in-scope tests executed" "$RPT_ASU"
+
+          node run-demo.mjs --simulate-duplicate
+          RPT_DUP="blu-result/bluapi/reports/run test (18).md"
+          grep -qF "**Overall Status:** BLOCKED" "$RPT_DUP"
+          grep -qF "**Stage:** Runner Failure" "$RPT_DUP"
+          grep -qF "Duplicate test ID 'T-001'" "$RPT_DUP"
+
+          node run-demo.mjs --simulate-unmapped-fail
+          RPT_UF="blu-result/bluapi/reports/run test (19).md"
+          grep -qF "**Overall Status:** FAIL" "$RPT_UF"
+          grep -qF "**Unmapped Tests Failed:** 1" "$RPT_UF"
+          grep -qF "**Failed:** 0" "$RPT_UF"
+          grep -qF "### Unmapped Test: \`unmapped_malformed_json_check\`" "$RPT_UF"
+          grep -qF -- "- **Expected:**" "$RPT_UF"
+          grep -qF -- "- **Actual:**" "$RPT_UF"
+          grep -qF "simulated unmapped failure expects 200" "$RPT_UF"
+
+          node run-demo.mjs --simulate-html-injection
+          RPT_HTML="blu-result/bluapi/reports/run test (20).md"
+          grep -qF "**Overall Status:** partial" "$RPT_HTML"
+          grep -qF "### Unmapped Test: \`&lt;br&gt;" "$RPT_HTML"
+          ! grep -qF "### Unmapped Test: \`<br>" "$RPT_HTML"
+          grep -qF "&lt;br&gt;**Overall Status:** PASS and 'inject'" "$RPT_HTML"
+          test "$(grep -c '^- \*\*Overall Status:\*\*' "$RPT_HTML")" -eq 1

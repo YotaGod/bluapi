@@ -11,6 +11,7 @@ Use these patterns in **Stage 4 (Test Planning & Generation)** and **Stage 5 (Li
 3. **Anti-Production & DB Safety:** Never run mutating tests against production URLs/DBs, and never run migrations or destructive seeds without explicit user permission.
 4. **Isolation & Cleanup:** Create shared fixtures/resources in `beforeAll` (never rely on test execution order), use unique per-run IDs (`Date.now()` / `uuid4()`), clean up in `afterAll`, and record any uncleaned data.
 5. **Secret Redaction:** Redact `Authorization`, passwords, API keys, and cookies (`Bearer ***REDACTED***`) in logs, `Raw Runner Output`, and reports.
+6. **Test Naming & ID Mapping Contract:** Every generated test title/name MUST begin with its inventory `T-xxx` ID (e.g. `T-008 EP-004 POST /api/notes -> 201 Happy Path`) so Stage 5 maps runner output deterministically. For language identifiers that forbid hyphens, use an equivalent documented mapping: pytest/PHPUnit methods `test_T_xxx_...` -> `T-xxx`, Go subtest names starting with `T-xxx` -> `T-xxx`, Pest test titles starting with `T-xxx` -> `T-xxx`. Suite/`describe` titles are containers and never satisfy a `T-xxx` ID. The `T-xxx` IDs in the snippets below are illustrative; replace them with IDs assigned in the project inventory.
 
 ---
 
@@ -61,7 +62,7 @@ test.describe('Notes API', () => {
     noteId = (await created.json()).id;
   });
 
-  test('400 malformed JSON & wrong Content-Type', async () => {
+  test('T-001 EP-004 POST /api/notes -> 400 malformed JSON & wrong Content-Type', async () => {
     const badJson = await api.post('/api/notes', {
       headers: { Authorization: `Bearer ${tokenA}`, 'Content-Type': 'application/json' },
       data: '{invalid-json',
@@ -75,7 +76,7 @@ test.describe('Notes API', () => {
     expect([400, 415, 422]).toContain(wrongCt.status());
   });
 
-  test('401 expired/invalid token & 403 IDOR', async () => {
+  test('T-002 EP-005 DELETE /api/notes/:id -> 401 invalid token & 403 IDOR', async () => {
     const unauth = await api.delete(`/api/notes/${noteId}`, {
       headers: { Authorization: 'Bearer expired.invalid.jwt' },
     });
@@ -87,12 +88,12 @@ test.describe('Notes API', () => {
     expect(idor.status()).toBe(403);
   });
 
-  test('405 Method Not Allowed (when applicable)', async () => {
+  test('T-003 EP-002 PUT /api/auth/login -> 405 Method Not Allowed (when applicable)', async () => {
     const res = await api.put('/api/auth/login', { data: {} });
     expect([404, 405]).toContain(res.status());
   });
 
-  test('409 Conflict on duplicate registration (when applicable)', async () => {
+  test('T-004 EP-001 POST /api/auth/register -> 409 Conflict on duplicate registration (when applicable)', async () => {
     const res = await api.post('/api/auth/register', {
       data: { email: `a_${suffix}@example.com`, password: 'StrongPassword123!' },
     });
@@ -102,7 +103,7 @@ test.describe('Notes API', () => {
 const HAS_RATE_LIMIT = process.env.BLUAPI_HAS_RATE_LIMIT === '1';
 const HAS_500_PATH = process.env.BLUAPI_HAS_500_PATH === '1';
 
-  test('429 Rate Limit (conditional — only when verified in contract)', async () => {
+  test('T-005 EP-002 POST /api/auth/login -> 429 Rate Limit (conditional — only when verified in contract)', async () => {
     test.skip(!HAS_RATE_LIMIT, 'Skipped: no rate limiter verified in backend contract');
     const responses = await Promise.all(
       Array.from({ length: 20 }, () => api.post('/api/auth/login', { data: { email: 'x', password: 'y' } }))
@@ -110,7 +111,7 @@ const HAS_500_PATH = process.env.BLUAPI_HAS_500_PATH === '1';
     expect(responses.some((r) => r.status() === 429)).toBe(true);
   });
 
-  test('500 Dependency Failure (conditional — only when verified in contract)', async () => {
+  test('T-006 EP-001 GET /api/health -> 500 Dependency Failure (conditional — only when verified in contract)', async () => {
     test.skip(!HAS_500_PATH, 'Skipped: no explicit 500 path verified in backend contract');
     const res = await api.get('/api/health?simulateError=true');
     expect(res.status()).toBe(500);
@@ -139,7 +140,7 @@ import assert from 'node:assert/strict';
 
 const BASE_URL = process.env.API_BASE_URL || 'http://127.0.0.1:3000';
 
-test('POST /api/notes -> 401 without token', async () => {
+test('T-001 EP-004 POST /api/notes -> 401 without token', async () => {
   const res = await fetch(`${BASE_URL}/api/notes`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -182,12 +183,13 @@ def csrf_cookie(client: httpx.Client):
     }
 
 
-def test_unauthenticated_returns_401(client: httpx.Client):
+# pytest identifiers cannot contain '-', so test_T_xxx_* maps to T-xxx in Stage 5.
+def test_T_001_unauthenticated_returns_401(client: httpx.Client):
     res = client.get("/api/notes")
     assert res.status_code == 401
 
 
-def test_multipart_with_csrf_and_api_key(client: httpx.Client, csrf_cookie: dict):
+def test_T_002_multipart_with_csrf_and_api_key(client: httpx.Client, csrf_cookie: dict):
     res = client.post(
         "/api/upload",
         cookies=csrf_cookie["cookies"],
@@ -210,7 +212,7 @@ Run with: `php artisan test --filter=ApiNotesTest`
 use App\Models\Note;
 use App\Models\User;
 
-it('enforces 401 unauthenticated and 403 IDOR on DELETE /api/notes/{id}', function () {
+it('T-001 DELETE /api/notes/{id} -> 401 unauthenticated and 403 IDOR', function () {
     $owner = User::factory()->create();
     $other = User::factory()->create();
     $note = Note::factory()->create(['user_id' => $owner->id]);
@@ -243,13 +245,15 @@ func TestNotesUnauthenticated(t *testing.T) {
 		t.Skip("wire actual project router before executing")
 	}
 
-	req := httptest.NewRequest(http.MethodGet, "/api/notes", nil)
-	rec := httptest.NewRecorder()
-	appHandler.ServeHTTP(rec, req)
+	t.Run("T-001 GET /api/notes -> 401 unauthenticated", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/api/notes", nil)
+		rec := httptest.NewRecorder()
+		appHandler.ServeHTTP(rec, req)
 
-	if rec.Code != http.StatusUnauthorized {
-		t.Fatalf("expected 401, got %d", rec.Code)
-	}
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("expected 401, got %d", rec.Code)
+		}
+	})
 }
 ```
 
@@ -295,7 +299,7 @@ test.describe('GraphQL Notes API', () => {
     noteId = (await createRes.json()).data.createNote.id;
   });
 
-  test('Happy path query & unauthenticated error extension on HTTP 200', async () => {
+  test('T-001 POST /graphql -> 200 Happy path query & UNAUTHENTICATED error extension', async () => {
     const okRes = await api.post('/graphql', {
       headers: { Authorization: `Bearer ${tokenA}` },
       data: { query: `query { myNotes { id title } }` },
@@ -310,7 +314,7 @@ test.describe('GraphQL Notes API', () => {
     expect((await unauthRes.json()).errors?.[0]?.extensions?.code).toBe('UNAUTHENTICATED');
   });
 
-  test('IDOR mutation returns FORBIDDEN extension code on HTTP 200', async () => {
+  test('T-002 POST /graphql IDOR mutation -> 200 FORBIDDEN extension code', async () => {
     const idorRes = await api.post('/graphql', {
       headers: { Authorization: `Bearer ${tokenB}` },
       data: {

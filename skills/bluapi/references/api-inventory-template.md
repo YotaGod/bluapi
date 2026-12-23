@@ -19,9 +19,9 @@ blu-result/bluapi/api-inventory.md
    - `unverified`: Not yet executed (`discovery-only` / `crosscheck-only` / `generate-only`).
    - `N/A`: Excluded from requested scope or out-of-scope protocol (`gRPC`/`WebSocket`/`SOAP`/`tRPC`).
 3. **Coverage Metrics:**
-   - **Endpoints Tested (%):** `(endpoints with >= 1 executed test case / total endpoints in scope) * 100`.
+   - **Endpoints Tested (%):** `(endpoints with >= 1 executed mapped T-xxx test / total endpoints in scope) * 100` (`PASS`/`FAIL` only; `SKIP`/`TODO` and suite/`describe` container events are not executed tests).
    - **Fully Verified Endpoints (%):** `(endpoints with Test Status == PASS / total endpoints in scope) * 100`.
-4. **Stable ID Policy:** Preserve existing `EP-xxx` IDs for matching `method + full path` (or GraphQL operation) and preserve `T-xxx` IDs for matching `(EP-xxx / UI-xxx, scenario)`. Move deleted/relocated endpoints to `Removed / Moved Endpoints` instead of reusing IDs.
+4. **Stable ID Policy:** Preserve existing `EP-xxx` IDs for matching `method + full path` (or GraphQL operation) and preserve `T-xxx` IDs for matching `(EP-xxx / UI-xxx, scenario)`. Every generated test name MUST begin with its `T-xxx` ID (or the documented framework-equivalent mapping in `references/api-test-patterns.md`) so Stage 5 can map runner results deterministically. Move deleted/relocated endpoints to `Removed / Moved Endpoints` instead of reusing IDs.
 
 ---
 

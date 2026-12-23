@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Static QA validation for bluapi v3.3.4 (frontmatter, references, templates, installers, modes, and fixtures)."""
+"""Static QA validation for bluapi v3.3.5 (frontmatter, references, templates, installers, modes, and fixtures)."""
 
 from pathlib import Path
 import re
@@ -93,9 +93,14 @@ def validate_skill_and_references() -> list[str]:
             errors.append(f"api-inventory-template.md missing required section/metric: {req_sec}")
 
     rep_tpl = (SKILL_DIR / "references" / "report-template.md").read_text(encoding="utf-8")
-    for req_sec in ("## Metadata", "## Endpoint & UI Cross-Check Summary", "## Per-Endpoint Results Matrix", "## Failure & Error Details", "## Raw Runner Output (Redacted)", "Fully Verified Endpoints", "UI Mismatch Verification", "No Tests Collected", "Runner Failure"):
+    for req_sec in ("## Metadata", "## Endpoint & UI Cross-Check Summary", "## Per-Endpoint Results Matrix", "## Failure & Error Details", "## Raw Runner Output (Redacted)", "Fully Verified Endpoints", "UI Mismatch Verification", "No Tests Collected", "Runner Failure", "All Tests Skipped", "No Required Tests Executed", "Required Tests Executed", "Required Tests Passed", "Unmapped Tests Passed", "Unmapped Tests Failed", "Unmapped Tests Skipped", "SKIP (explicit skip; not executed)", "SKIP (TODO; not executed)", "unverified (missing from runner output)"):
         if req_sec not in rep_tpl:
             errors.append(f"report-template.md missing required section/metric: {req_sec}")
+
+    if "Test Naming & Mapping Contract" not in text:
+        errors.append("SKILL.md missing Test Naming & Mapping Contract")
+    if "suite/`describe` container events" not in text:
+        errors.append("SKILL.md missing suite/describe container exclusion rule")
 
     readme_text = README_MD.read_text(encoding="utf-8")
     for mode in EXPECTED_MODES:
@@ -183,6 +188,26 @@ def validate_fixture_inventory() -> list[str]:
     patterns_text = (SKILL_DIR / "references" / "api-test-patterns.md").read_text(encoding="utf-8")
     if f"{actual_test_count}-case suite" not in patterns_text:
         errors.append(f"api-test-patterns.md missing '{actual_test_count}-case suite' reference")
+    if "Test Naming & ID Mapping Contract" not in patterns_text:
+        errors.append("api-test-patterns.md missing Test Naming & ID Mapping Contract")
+    for title in re.findall(r"\btest\('([^']+)'", patterns_text):
+        if not re.match(r"^T-\d{3}\b", title):
+            errors.append(f"api-test-patterns.md test title missing T-xxx prefix: {title}")
+    for title in re.findall(r"\bit\('([^']+)'", patterns_text):
+        if not re.match(r"^T-\d{3}\b", title):
+            errors.append(f"api-test-patterns.md it() title missing T-xxx prefix: {title}")
+    pytest_defs = re.findall(r"^def (test_[A-Za-z0-9_]+)\(", patterns_text, re.MULTILINE)
+    if not pytest_defs:
+        errors.append("api-test-patterns.md missing pytest examples")
+    for fn in pytest_defs:
+        if not re.match(r"^test_T_\d{3}_", fn):
+            errors.append(f"api-test-patterns.md pytest function missing T_xxx mapping prefix: {fn}")
+    go_subtests = re.findall(r't\.Run\("([^"]+)"', patterns_text)
+    if not go_subtests:
+        errors.append("api-test-patterns.md missing Go t.Run subtest example")
+    for subtest in go_subtests:
+        if not re.match(r"^T-\d{3}\b", subtest):
+            errors.append(f"api-test-patterns.md Go subtest missing T-xxx prefix: {subtest}")
 
     for req_col in ("Test IDs", "Test Status", "Mapped Test ID", "Severity", "Confidence", "## Runtime Context"):
         if req_col not in text:
@@ -225,9 +250,17 @@ def validate_fixture_inventory() -> list[str]:
     ep3_match = re.search(r"\| \\`EP-003\\` \|[^\n]+", demo_text)
     if not ep3_match or "200 isolation:" not in ep3_match.group(0):
         errors.append("run-demo.mjs EP-003 matrix row must place T-018 in Other as '200 isolation', not 403")
-    for req_token in ("fullyVerified < ENDPOINTS.length", "unmappedTests.length > 0", "requiredTestIds", "No Tests Collected", "safeFence", "safeInline", "todoTestIds", "Duplicate test ID", "Observed (not accepted)"):
+    for req_token in ("fullyVerified < ENDPOINTS.length", "unmappedTests.length > 0", "requiredTestIds", "No Tests Collected", "safeFence", "safeInline", "todoTestIds", "Duplicate test ID", "Observed (not accepted)", "item?.kind !== 'suite'", "STATIC_UNVERIFIED_ITEMS.length", "All Tests Skipped", "No Required Tests Executed", "SKIP (explicit skip; not executed; prevents PASS)", "SKIP (TODO; not executed; prevents PASS)", "unverified (missing from runner output; prevents PASS)", "Required Tests Executed", "Required Tests Passed", "Unmapped Tests Passed", "Unmapped Tests Failed", "Unmapped Tests Skipped", "&lt;", "&gt;", "&amp;", "skipTestIds"):
         if req_token not in demo_text:
-            errors.append(f"run-demo.mjs missing required v3.3.4 invariant: {req_token}")
+            errors.append(f"run-demo.mjs missing required v3.3.5 invariant: {req_token}")
+    redact_text = (FIXTURE_DIR / "redact.mjs").read_text(encoding="utf-8")
+    for req_token in ("isSensitiveKeyName", "scanEscapedString", "scanEscapedJsonValue", "redactEscapedJsonSensitiveValues", "redactSingleQuotedJsonSensitiveValues"):
+        if req_token not in redact_text:
+            errors.append(f"redact.mjs missing required v3.3.5 redaction helper: {req_token}")
+    reporter_text = (FIXTURE_DIR / "json-reporter.mjs").read_text(encoding="utf-8")
+    for req_token in ("details?.type === 'suite'", "kind: 'test'"):
+        if req_token not in reporter_text:
+            errors.append(f"json-reporter.mjs missing required v3.3.5 suite filter: {req_token}")
     if not (FIXTURE_DIR / "test-redaction.mjs").exists() or not (FIXTURE_DIR / "test-reporter.mjs").exists():
         errors.append("Missing test-redaction.mjs or test-reporter.mjs")
     return errors

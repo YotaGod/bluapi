@@ -5,6 +5,23 @@ All notable changes to `bluapi` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.3.5] - 2026-12-23
+
+### Changed
+- **Suite/Describe False-PASS Prevention (`json-reporter.mjs`, `run-demo.mjs`, `test-reporter.mjs`):**
+  - Filtered Node suite events (`event.data.details.type === 'suite'`) in `json-reporter.mjs` and defensively ignored `kind === 'suite'` entries in `run-demo.mjs`; a suite named `T-xxx` can never satisfy a required test ID, and valid `describe` wrappers no longer trip the excess-results guard.
+  - Added reporter unit tests for suite-name spoofing and wrapper `describe`, plus `--simulate-suite` and `--simulate-suite-wrapper` end-to-end CI scenarios.
+- **Escaped JSON, Quote & Key Redaction (`redact.mjs`, `test-redaction.mjs`):**
+  - Replaced the non-greedy escaped-JSON regex with quote/escape-aware scanners covering escaped arrays, objects, `null`, escaped quotes, and nested escaped secrets.
+  - Redacted quoted `Bearer`/`Basic` suffixes and single-quoted JSON plus dotted/spaced sensitive keys (`auth.token`, `api key`) without false positives on `author`.
+  - Expanded `--simulate-redaction-injection` with escaped JSON non-scalars and quoted Bearer suffix secrets.
+- **Test Naming Contract & Metrics Honesty (`SKILL.md`, `api-test-patterns.md`, `report-template.md`, `run-demo.mjs`):**
+  - Mandated `T-xxx` test-name prefixes (or documented framework-equivalent mapping for pytest/PHPUnit/Go) and updated every example in `api-test-patterns.md`; `validate.py` enforces the naming contract.
+  - Split report summary into `Required Tests Executed`, `Required Tests Passed`, mapped `Passed`/`Failed`, and `Unmapped Tests Passed/Failed/Skipped`.
+  - Made `0` required executed tests (even with unmapped PASS) and all-skip cases `BLOCKED` with stage-specific blockers (`All Tests Skipped`, `No Required Tests Executed`), distinguished explicit `SKIP` from `TODO`/missing tests, made `Observed (not accepted)` blocker-specific, escaped `<`/`>`/`&` in inline rendering, and derived `Unverified Static Contract Items` from contract data.
+- **CI & Documentation:**
+  - Added CI scenarios for suite spoof/wrapper, explicit skip, all-skip + unmapped pass, duplicate `T-xxx`, unmapped FAIL details, HTML injection, and expanded redaction payloads; synchronized scenario, templates, validator, and changelog.
+
 ## [3.3.4] - 2026-12-22
 
 ### Changed
