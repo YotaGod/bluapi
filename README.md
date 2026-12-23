@@ -2,7 +2,7 @@
 
 **Evidence-Based API Discovery, UI Blind-Spot Cross-Check & Testing Skill** for AI coding agents.
 
-![bluapi overview — supported languages, 6-stage lifecycle, and vibe-coder tools](docs/assets/bluapi-overview.svg)
+![bluapi overview: 6-stage lifecycle, mode gates, supported stacks, and tool targets](docs/assets/bluapi-overview.svg)
 
 `bluapi` operates on the **API / HTTP / GraphQL / tRPC / Server-Action / Edge-Function layer** across languages and vibe-coding tools to eliminate UI blind spots, automate negative and auth/ownership testing, and produce repeatable API test scripts plus honest execution reports.
 
