@@ -228,7 +228,7 @@ function Get-InstalledCopilotMdPath {
     return ""
 }
 
-function Sync-AllProjectInstructionFiles {
+function Sync-AllProjectInstructionFile {
     $CursorMdcHeader = "---`ndescription: bluapi API discovery, cross-check & testing rules`nglobs:`nalwaysApply: true`n---`n`n"
     $AgentsPaths = Get-InstalledAgentsMdPath
     $ClaudePaths = Get-InstalledClaudeMdPath
@@ -297,7 +297,7 @@ if ($Uninstall) {
     }
 
     if ($Scope -eq "project" -and (-not $Target)) {
-        Sync-AllProjectInstructionFiles
+        Sync-AllProjectInstructionFile
     }
 
     Write-Output "Done ($RepoUrl)."
@@ -388,7 +388,7 @@ foreach ($TargetDir in $Targets) {
 
 if ($Scope -eq "project" -and (-not $Target)) {
     Write-Output "Syncing project agent instruction files..."
-    Sync-AllProjectInstructionFiles
+    Sync-AllProjectInstructionFile
 }
 
 Write-Output "Done ($RepoUrl)."
