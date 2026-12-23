@@ -22,6 +22,8 @@ blu-result/bluapi/api-inventory.md
    - **Endpoints Tested (%):** `(endpoints with >= 1 executed mapped T-xxx test / total endpoints in scope) * 100` (`PASS`/`FAIL` only; `SKIP`/`TODO` and suite/`describe` container events are not executed tests).
    - **Fully Verified Endpoints (%):** `(endpoints with Test Status == PASS / total endpoints in scope) * 100`.
 4. **Stable ID Policy:** Preserve existing `EP-xxx` IDs for matching `method + full path` (or GraphQL operation) and preserve `T-xxx` IDs for matching `(EP-xxx / UI-xxx, scenario)`. Every generated test name MUST begin with its `T-xxx` ID (or the documented framework-equivalent mapping in `references/api-test-patterns.md`) so Stage 5 can map runner results deterministically. Move deleted/relocated endpoints to `Removed / Moved Endpoints` instead of reusing IDs.
+5. **OpenAPI / Swagger Cross-Verification:** When a spec exists, compare every spec operation/auth/request/response item against source (`file:line`) and fill `## OpenAPI / Swagger Contract Diff` (`match`, `spec-only`, `source-only`, or `mismatch`). Never let a spec override contradictory source; record the discrepancy.
+6. **GraphQL Operations:** Inventory every `Query` and `Mutation` operation as its own `EP-xxx` with operation type, auth/ownership per field, `errors[].extensions.code` mapping, and introspection/SDL rules; do not collapse operations into one generic `/graphql` endpoint.
 
 ---
 
@@ -73,6 +75,25 @@ blu-result/bluapi/api-inventory.md
   - `201`: `{ id, email }` — `src/routes/auth.js:15`
   - `400`: `{ error }` — `src/routes/auth.js:8`
   - `409`: `{ error }` — `src/routes/auth.js:11`
+
+## OpenAPI / Swagger Contract Diff
+- Spec: <`openapi.yaml` | `swagger.json` | Not present>
+- **Result:** <match | differences found | Not present>
+- **Spec vs Source Verification:**
+  - <Spec entry> -> <source `file:line`> — <match | spec-only | source-only | mismatch details>
+
+| Spec Entry | Source Entry | Status | Details |
+|---|---|---|---|
+| `<METHOD /path or operation>` | `<file:line or None>` | <match | spec-only | source-only | mismatch> | <notes> |
+
+## GraphQL Operations (only when GraphQL is in scope)
+- **Introspection / SDL Rules:** <enabled/disabled per environment, SDL source of truth, depth/complexity limits with `file:line` or "unverified">
+- **Error Contract:** <HTTP status + `errors[].extensions.code` mapping verified from source>
+
+| Operation | Type | Auth | Ownership / Role per Field | Error `extensions.code` | Source |
+|---|---|---|---|---|---|
+| `myNotes` | `Query` | Bearer JWT | Returns only `userId === viewer.id` | `UNAUTHENTICATED` (401-equivalent) | `src/graphql/resolvers.js:12` |
+| `deleteNote` | `Mutation` | Bearer JWT | Owner only (`note.userId === viewer.id`) | `FORBIDDEN`, `NOT_FOUND` | `src/graphql/resolvers.js:40` |
 
 ## Removed / Moved Endpoints
 - None

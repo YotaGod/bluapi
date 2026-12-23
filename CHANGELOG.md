@@ -5,6 +5,23 @@ All notable changes to `bluapi` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.4.0] - 2026-12-23
+
+### Added
+- **Deterministic Skill Helpers (`skills/bluapi/scripts/`):**
+  - `redact.mjs`: Single source of truth for secret redaction (auth headers, cookies, raw/escaped/single-quoted/dotted/spaced JSON, URL credentials, JWTs, AWS/OpenAI/GitHub/Google keys, PEM private keys).
+  - `runner-results.mjs`: Normalizes Node JSON envelope, Playwright JSON, Jest/Vitest JSON, pytest/PHPUnit JUnit XML, and `go test -json`; drops suite/parent containers, normalizes `skip`/`todo`/`xfail`/`xpass`/`incomplete`/`flaky`, separates unmapped tests, and rejects duplicate `T-xxx`.
+  - `aggregate-report.mjs`: Enforces status precedence (`BLOCKED` > `FAIL` > `partial` > `PASS`), flaky retry non-`PASS`, cleanup failure non-`PASS`, and `Observed (not accepted)` invalidation notes.
+  - `validate-artifacts.mjs`: CLI & library validator checking inventory-to-report consistency, counts, preflight, cleanup, and required sections.
+  - `safety-preflight.mjs`: Target base URL and production indicator guard (loopback/private allowed by default; blocks public targets or `NODE_ENV=production` / `.env.production` / remote DB URLs without explicit opt-in).
+- **Unit & Integration Tests (`tests/test-helpers.mjs`):** Added 10 unit tests covering all 5 helper modules across frameworks and safety edge cases.
+
+### Changed
+- **Skill, Templates & Installers (`SKILL.md`, `references/`, `scripts/install.*`):**
+  - Added Target Safety Preflight, Regression Delta, Flaky Tests, Cleanup Verification, OpenAPI/Swagger contract diff, and per-operation GraphQL inventory/reporting rules.
+  - Updated `install.sh` and `install.ps1` `FILES` lists to distribute `skills/bluapi/scripts/*` alongside `SKILL.md` and `references/*`.
+  - Integrated `skills/bluapi/scripts/*` into `tests/fixtures/express-sample/run-demo.mjs` and `redact.mjs` with new simulations (`--simulate-xfail-todo`, `--simulate-duplicate-cross-file`, `--simulate-cleanup-failure`, `--simulate-flaky-retry`, `--simulate-prod-target`).
+
 ## [3.3.5] - 2026-12-23
 
 ### Changed

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Static QA validation for bluapi v3.3.5 (frontmatter, references, templates, installers, modes, and fixtures)."""
+"""Static QA validation for bluapi v3.4.0 (frontmatter, references, scripts, templates, installers, modes, and fixtures)."""
 
 from pathlib import Path
 import re
@@ -83,17 +83,23 @@ def validate_skill_and_references() -> list[str]:
         if ref.stat().st_size == 0:
             errors.append(f"Empty reference file: {ref.relative_to(ROOT)}")
 
+    scripts_dir = SKILL_DIR / "scripts"
+    for req_script in ("README.md", "redact.mjs", "runner-results.mjs", "aggregate-report.mjs", "validate-artifacts.mjs", "safety-preflight.mjs"):
+        sp = scripts_dir / req_script
+        if not sp.exists() or sp.stat().st_size == 0:
+            errors.append(f"Missing or empty skill helper script: {sp.relative_to(ROOT)}")
+
     for forbidden in ("page.goto(", "browser_subagent", "maestro test"):
         if forbidden in text.lower():
             errors.append(f"Forbidden UI/browser instruction in SKILL.md: {forbidden}")
 
     inv_tpl = (SKILL_DIR / "references" / "api-inventory-template.md").read_text(encoding="utf-8")
-    for req_sec in ("## Runtime Context", "## Endpoint Index", "## Frontend API Call Cross-Check", "## Removed / Moved Endpoints", "Fully Verified Endpoints"):
+    for req_sec in ("## Runtime Context", "## Endpoint Index", "## Frontend API Call Cross-Check", "## OpenAPI / Swagger Contract Diff", "## GraphQL Operations", "## Removed / Moved Endpoints", "Fully Verified Endpoints"):
         if req_sec not in inv_tpl:
             errors.append(f"api-inventory-template.md missing required section/metric: {req_sec}")
 
     rep_tpl = (SKILL_DIR / "references" / "report-template.md").read_text(encoding="utf-8")
-    for req_sec in ("## Metadata", "## Endpoint & UI Cross-Check Summary", "## Per-Endpoint Results Matrix", "## Failure & Error Details", "## Raw Runner Output (Redacted)", "Fully Verified Endpoints", "UI Mismatch Verification", "No Tests Collected", "Runner Failure", "All Tests Skipped", "No Required Tests Executed", "Required Tests Executed", "Required Tests Passed", "Unmapped Tests Passed", "Unmapped Tests Failed", "Unmapped Tests Skipped", "SKIP (explicit skip; not executed)", "SKIP (TODO; not executed)", "unverified (missing from runner output)"):
+    for req_sec in ("## Metadata", "## Target Safety Preflight", "## Endpoint & UI Cross-Check Summary", "## Per-Endpoint Results Matrix", "## Failure & Error Details", "## Flaky Tests", "## Regression Delta", "## Raw Runner Output (Redacted)", "Fully Verified Endpoints", "UI Mismatch Verification", "No Tests Collected", "Runner Failure", "All Tests Skipped", "No Required Tests Executed", "Required Tests Executed", "Required Tests Passed", "Unmapped Tests Passed", "Unmapped Tests Failed", "Unmapped Tests Skipped", "SKIP (explicit skip; not executed)", "SKIP (TODO; not executed)", "unverified (missing from runner output)"):
         if req_sec not in rep_tpl:
             errors.append(f"report-template.md missing required section/metric: {req_sec}")
 
@@ -142,8 +148,8 @@ def validate_installer_file_lists() -> list[str]:
     errors = []
     actual_files = sorted(
         p.relative_to(SKILL_DIR).as_posix()
-        for p in SKILL_DIR.rglob("*.md")
-        if p.is_file()
+        for p in SKILL_DIR.rglob("*")
+        if p.is_file() and (p.name == "SKILL.md" or p.parts[-2] in ("references", "scripts") or "references" in p.parts or "scripts" in p.parts)
     )
 
     sh_text = INSTALL_SH.read_text(encoding="utf-8")
@@ -250,19 +256,31 @@ def validate_fixture_inventory() -> list[str]:
     ep3_match = re.search(r"\| \\`EP-003\\` \|[^\n]+", demo_text)
     if not ep3_match or "200 isolation:" not in ep3_match.group(0):
         errors.append("run-demo.mjs EP-003 matrix row must place T-018 in Other as '200 isolation', not 403")
-    for req_token in ("fullyVerified < ENDPOINTS.length", "unmappedTests.length > 0", "requiredTestIds", "No Tests Collected", "safeFence", "safeInline", "todoTestIds", "Duplicate test ID", "Observed (not accepted)", "item?.kind !== 'suite'", "STATIC_UNVERIFIED_ITEMS.length", "All Tests Skipped", "No Required Tests Executed", "SKIP (explicit skip; not executed; prevents PASS)", "SKIP (TODO; not executed; prevents PASS)", "unverified (missing from runner output; prevents PASS)", "Required Tests Executed", "Required Tests Passed", "Unmapped Tests Passed", "Unmapped Tests Failed", "Unmapped Tests Skipped", "&lt;", "&gt;", "&amp;", "skipTestIds"):
+    for req_token in ("requiredTestIds", "No Tests Collected", "safeFence", "safeInline", "todoTestIds", "STATIC_UNVERIFIED_ITEMS.length", "SKIP (explicit skip; not executed; prevents PASS)", "SKIP (TODO; not executed; prevents PASS)", "unverified (missing from runner output; prevents PASS)", "Required Tests Executed", "Required Tests Passed", "Unmapped Tests Passed", "Unmapped Tests Failed", "Unmapped Tests Skipped", "Observed (not accepted)", "&lt;", "&gt;", "&amp;", "skipTestIds", "normalizeRunnerResults", "indexRunnerResults", "aggregateReport", "validateArtifacts", "checkTargetSafety"):
         if req_token not in demo_text:
-            errors.append(f"run-demo.mjs missing required v3.3.5 invariant: {req_token}")
-    redact_text = (FIXTURE_DIR / "redact.mjs").read_text(encoding="utf-8")
+            errors.append(f"run-demo.mjs missing required v3.4.0 invariant: {req_token}")
+
+    agg_text = (SKILL_DIR / "scripts" / "aggregate-report.mjs").read_text(encoding="utf-8")
+    for req_token in ("fullyVerified < endpoints.length", "normalizedUnmapped.length > 0", "All Tests Skipped", "No Required Tests Executed", "observedNote"):
+        if req_token not in agg_text:
+            errors.append(f"skills/bluapi/scripts/aggregate-report.mjs missing required invariant: {req_token}")
+
+    runner_text = (SKILL_DIR / "scripts" / "runner-results.mjs").read_text(encoding="utf-8")
+    for req_token in ("Duplicate test ID", "entry?.kind === 'suite'"):
+        if req_token not in runner_text:
+            errors.append(f"skills/bluapi/scripts/runner-results.mjs missing required invariant: {req_token}")
+
+    redact_text = (SKILL_DIR / "scripts" / "redact.mjs").read_text(encoding="utf-8")
     for req_token in ("isSensitiveKeyName", "scanEscapedString", "scanEscapedJsonValue", "redactEscapedJsonSensitiveValues", "redactSingleQuotedJsonSensitiveValues"):
         if req_token not in redact_text:
-            errors.append(f"redact.mjs missing required v3.3.5 redaction helper: {req_token}")
+            errors.append(f"skills/bluapi/scripts/redact.mjs missing required redaction helper: {req_token}")
+
     reporter_text = (FIXTURE_DIR / "json-reporter.mjs").read_text(encoding="utf-8")
     for req_token in ("details?.type === 'suite'", "kind: 'test'"):
         if req_token not in reporter_text:
-            errors.append(f"json-reporter.mjs missing required v3.3.5 suite filter: {req_token}")
-    if not (FIXTURE_DIR / "test-redaction.mjs").exists() or not (FIXTURE_DIR / "test-reporter.mjs").exists():
-        errors.append("Missing test-redaction.mjs or test-reporter.mjs")
+            errors.append(f"json-reporter.mjs missing required suite filter: {req_token}")
+    if not (FIXTURE_DIR / "test-redaction.mjs").exists() or not (FIXTURE_DIR / "test-reporter.mjs").exists() or not (ROOT / "tests" / "test-helpers.mjs").exists():
+        errors.append("Missing test-redaction.mjs, test-reporter.mjs, or tests/test-helpers.mjs")
     return errors
 
 

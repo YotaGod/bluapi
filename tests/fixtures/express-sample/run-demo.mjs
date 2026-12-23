@@ -5,6 +5,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { redactSecrets } from './redact.mjs';
+import { normalizeRunnerResults, indexRunnerResults } from '../../../skills/bluapi/scripts/runner-results.mjs';
+import { aggregateReport, blockerReason } from '../../../skills/bluapi/scripts/aggregate-report.mjs';
+import { validateArtifacts } from '../../../skills/bluapi/scripts/validate-artifacts.mjs';
+import { checkTargetSafety } from '../../../skills/bluapi/scripts/safety-preflight.mjs';
 
 const VALID_MODES = new Set(['discovery-only', 'crosscheck-only', 'generate-only', 'full-run']);
 const VALID_STATUSES = new Set(['PASS', 'FAIL', 'SKIP']);
@@ -35,6 +39,11 @@ const sim = {
   unmappedFail: args.includes('--simulate-unmapped-fail'),
   htmlInjection: args.includes('--simulate-html-injection'),
   redactionInjection: args.includes('--simulate-redaction-injection'),
+  xfailTodo: args.includes('--simulate-xfail-todo'),
+  duplicateCrossFile: args.includes('--simulate-duplicate-cross-file'),
+  cleanupFailure: args.includes('--simulate-cleanup-failure'),
+  flakyRetry: args.includes('--simulate-flaky-retry'),
+  prodTarget: args.includes('--simulate-prod-target'),
 };
 const isSimulated = Object.values(sim).some(Boolean);
 
@@ -220,6 +229,9 @@ ${rows}
 ${crosscheckSec}
 ${CONTRACT_DETAILS}
 
+## OpenAPI / Swagger Contract Diff
+- Not present (no OpenAPI/Swagger spec found in fixture).
+
 ## Removed / Moved Endpoints
 - None
 `;
@@ -269,7 +281,14 @@ async function waitForServer(url, timeoutMs = 15000) {
 }
 
 const port = await getFreePort();
-const baseUrl = `http://127.0.0.1:${port}`;
+const localBaseUrl = `http://127.0.0.1:${port}`;
+const targetBaseUrl = sim.prodTarget ? 'https://api.prod.example.com' : localBaseUrl;
+const safetyPreflight = checkTargetSafety({
+  baseUrl: targetBaseUrl,
+  env: sim.prodTarget ? { ...process.env, NODE_ENV: 'production' } : process.env,
+  cwd: fixtureDir,
+});
+const baseUrl = targetBaseUrl;
 let runnerFailed = false;
 let commandExecuted = 'Not executed';
 let scriptLocation = '`tests/api/notes.api.test.mjs`';
@@ -278,20 +297,17 @@ let blockerStage = 'None';
 let blockerError = 'None';
 let cleanedRecords = 'Not executed';
 let uncleanedRecords = 'Not executed';
-let observedNote = 'None';
-let requiredPassed = 0;
-let requiredFailed = 0;
-let requiredSkipped = 0;
-let unmappedPassed = 0;
-let unmappedFailed = 0;
-let unmappedSkipped = 0;
-const testResults = new Map();
-const todoTestIds = new Set();
-const skipTestIds = new Set();
-const unmappedTests = [];
-const failureEntries = [];
+let cleanupVerification = 'Not executed';
+let cleanupFailed = false;
+let simulationCleanupFailure = false;
+let indexedResults = { mapped: [], unmapped: [], byId: new Map() };
 
-if (sim.blocked) {
+if (!safetyPreflight.allowed) {
+  runnerFailed = true;
+  blockerStage = 'Target Safety Preflight';
+  blockerError = `Refused target ${targetBaseUrl}: ${safetyPreflight.reasons.join('; ')}`;
+  testOutput = blockerError;
+} else if (sim.blocked) {
   runnerFailed = true;
   blockerStage = 'Server Startup';
   blockerError = 'Simulated startup failure: entrypoint unreachable (--simulate-blocked)';
@@ -308,10 +324,11 @@ if (sim.blocked) {
 
   let tempDir = '';
   let testTarget = 'tests/api/notes.api.test.mjs';
+  let extraTestTarget = null;
   let reporterModule = './json-reporter.mjs';
 
   try {
-    const ready = await waitForServer(baseUrl);
+    const ready = await waitForServer(localBaseUrl);
     if (!ready) {
       runnerFailed = true;
       blockerStage = 'Health-Check Timeout';
@@ -322,55 +339,67 @@ if (sim.blocked) {
       const jsonOutPath = path.join(tempDir, 'results.json');
       const orig = fs.readFileSync(path.join(fixtureDir, testTarget), 'utf-8').replace(/\r\n/g, '\n');
 
+      const mustReplace = (src, pattern, replacement, label) => {
+        const next = src.replace(pattern, replacement);
+        if (next === src) throw new Error(`Simulation '${label}' failed to match target pattern in notes.api.test.mjs`);
+        return next;
+      };
+
       if (sim.fail) {
-        const broken = orig.replace('assert.equal(res.status, 403);', 'assert.equal(res.status, 200); // simulated failure');
+        const broken = mustReplace(orig, 'const body = await readJson(res, 403);', 'const body = await readJson(res, 200); // simulated failure', 'fail');
         testTarget = path.join(tempDir, 'notes.fail.test.mjs');
         fs.writeFileSync(testTarget, broken, 'utf-8');
         scriptLocation = `Simulated failing copy of \`tests/api/notes.api.test.mjs\` (\`${testTarget}\`)`;
       } else if (sim.partial) {
-        const partialSrc = orig.replace("test('T-020 EP-004 POST /api/notes -> 400 Malformed JSON (implicit via Express)'", "test('unmapped_malformed_json_check'");
+        const partialSrc = mustReplace(orig, "test('T-020 EP-004 POST /api/notes -> 400 Malformed JSON (implicit via Express)'", "test('unmapped_malformed_json_check'", 'partial');
         testTarget = path.join(tempDir, 'notes.partial.test.mjs');
         fs.writeFileSync(testTarget, partialSrc, 'utf-8');
         scriptLocation = `Simulated partial copy of \`tests/api/notes.api.test.mjs\` (\`${testTarget}\`)`;
       } else if (sim.allSkip) {
-        const skippedSrc = orig.replace(/^test\(([^,]+),\s*async/gm, 'test($1, { skip: true }, async');
+        const skippedSrc = mustReplace(orig, /^test\(([^,]+),\s*async/gm, 'test($1, { skip: true }, async', 'allSkip');
         testTarget = path.join(tempDir, 'notes.allskip.test.mjs');
         fs.writeFileSync(testTarget, skippedSrc, 'utf-8');
         scriptLocation = `Simulated all-skip copy of \`tests/api/notes.api.test.mjs\` (\`${testTarget}\`)`;
       } else if (sim.allSkipUnmapped) {
-        const skippedSrc = orig.replace(/^test\(([^,]+),\s*async/gm, 'test($1, { skip: true }, async')
-          .replace(
-            "test('T-020 EP-004 POST /api/notes -> 400 Malformed JSON (implicit via Express)', { skip: true }, async",
-            "test('unmapped_extra_pass', async"
-          );
+        const skippedSrc = mustReplace(
+          mustReplace(orig, /^test\(([^,]+),\s*async/gm, 'test($1, { skip: true }, async', 'allSkipUnmapped-1'),
+          "test('T-020 EP-004 POST /api/notes -> 400 Malformed JSON (implicit via Express)', { skip: true }, async",
+          "test('unmapped_extra_pass', async",
+          'allSkipUnmapped-2'
+        );
         testTarget = path.join(tempDir, 'notes.allskip-unmapped.test.mjs');
         fs.writeFileSync(testTarget, skippedSrc, 'utf-8');
         scriptLocation = `Simulated all-skip plus unmapped-pass copy of \`tests/api/notes.api.test.mjs\` (\`${testTarget}\`)`;
       } else if (sim.missingUi) {
-        const missUiSrc = orig.replace("test('T-012 UI-001 POST /api/notes/archive -> 404 Missing Endpoint'", "test('renamed_archive_check'");
+        const missUiSrc = mustReplace(orig, "test('T-012 UI-001 POST /api/notes/archive -> 404 Missing Endpoint'", "test('renamed_archive_check'", 'missingUi');
         testTarget = path.join(tempDir, 'notes.missingui.test.mjs');
         fs.writeFileSync(testTarget, missUiSrc, 'utf-8');
         scriptLocation = `Simulated missing-UI copy of \`tests/api/notes.api.test.mjs\` (\`${testTarget}\`)`;
       } else if (sim.todoUi) {
-        const todoSrc = orig.replace(
+        const todoSrc = mustReplace(
+          orig,
           /test\('T-012 UI-001 POST \/api\/notes\/archive -> 404 Missing Endpoint', async \(\) => \{[\s\S]*?\n\}\);/,
-          "test.todo('T-012 UI-001 POST /api/notes/archive -> 404 Missing Endpoint');"
+          "test.todo('T-012 UI-001 POST /api/notes/archive -> 404 Missing Endpoint');",
+          'todoUi'
         );
         testTarget = path.join(tempDir, 'notes.todoui.test.mjs');
         fs.writeFileSync(testTarget, todoSrc, 'utf-8');
         scriptLocation = `Simulated TODO-UI copy of \`tests/api/notes.api.test.mjs\` (\`${testTarget}\`)`;
       } else if (sim.skipUi) {
-        const skipUiSrc = orig.replace(
+        const skipUiSrc = mustReplace(
+          orig,
           /test\('T-012 UI-001 POST \/api\/notes\/archive -> 404 Missing Endpoint', async \(\) => \{[\s\S]*?\n\}\);/,
-          "test('T-012 UI-001 POST /api/notes/archive -> 404 Missing Endpoint', { skip: true }, async () => {});"
+          "test('T-012 UI-001 POST /api/notes/archive -> 404 Missing Endpoint', { skip: true }, async () => {});",
+          'skipUi'
         );
         testTarget = path.join(tempDir, 'notes.skipui.test.mjs');
         fs.writeFileSync(testTarget, skipUiSrc, 'utf-8');
         scriptLocation = `Simulated explicit-skip UI copy of \`tests/api/notes.api.test.mjs\` (\`${testTarget}\`)`;
       } else if (sim.suite) {
-        const suiteBase = orig.replace("import { test } from 'node:test';", "import { test, describe, it } from 'node:test';");
-        const withoutT024 = suiteBase.replace(/\n\ntest\('T-024 EP-004 POST \/api\/notes -> 400 Wrong Content-Type \(text\/plain\)'[\s\S]*?\n\}\);\s*$/, '\n');
-        const spoofSrc = withoutT024.replace(
+        const suiteBase = mustReplace(orig, "import { test } from 'node:test';", "import { test, describe, it } from 'node:test';", 'suite-1');
+        const withoutT024 = mustReplace(suiteBase, /\n\ntest\('T-024 EP-004 POST \/api\/notes -> 400 Wrong Content-Type \(text\/plain\)'[\s\S]*?\n\}\);\s*$/, '\n', 'suite-2');
+        const spoofSrc = mustReplace(
+          withoutT024,
           /test\('T-023 EP-001 POST \/api\/auth\/register -> 400 Missing Password', async \(\) => \{[\s\S]*?\n\}\);/,
           [
             "describe('T-023 EP-001 POST /api/auth/register -> 400 Missing Password', () => {",
@@ -378,13 +407,14 @@ if (sim.blocked) {
             '    assert.equal(1, 1);',
             '  });',
             '});',
-          ].join('\n')
+          ].join('\n'),
+          'suite-3'
         );
         testTarget = path.join(tempDir, 'notes.suite-spoof.test.mjs');
         fs.writeFileSync(testTarget, spoofSrc, 'utf-8');
         scriptLocation = `Simulated suite-name spoof copy of \`tests/api/notes.api.test.mjs\` (\`${testTarget}\`)`;
       } else if (sim.suiteWrapper) {
-        const wrapperBase = orig.replace("import { test } from 'node:test';", "import { test, describe } from 'node:test';");
+        const wrapperBase = mustReplace(orig, "import { test } from 'node:test';", "import { test, describe } from 'node:test';", 'suiteWrapper');
         const firstTestIdx = wrapperBase.indexOf("test('T-001");
         const wrapperSrc = `${wrapperBase.slice(0, firstTestIdx)}describe('EP-004 notes suite', () => {\n${wrapperBase.slice(firstTestIdx)}\n});\n`;
         testTarget = path.join(tempDir, 'notes.suite-wrapper.test.mjs');
@@ -402,17 +432,21 @@ if (sim.blocked) {
           "  assert.equal(res.status, 200, 'simulated unmapped failure expects 200');",
           '});',
         ].join('\n');
-        const unmappedFailSrc = orig.replace(
+        const unmappedFailSrc = mustReplace(
+          orig,
           /test\('T-020 EP-004 POST \/api\/notes -> 400 Malformed JSON \(implicit via Express\)', async \(\) => \{[\s\S]*?\n\}\);/,
-          unmappedFailReplacement
+          unmappedFailReplacement,
+          'unmappedFail'
         );
         testTarget = path.join(tempDir, 'notes.unmapped-fail.test.mjs');
         fs.writeFileSync(testTarget, unmappedFailSrc, 'utf-8');
         scriptLocation = `Simulated unmapped-FAIL copy of \`tests/api/notes.api.test.mjs\` (\`${testTarget}\`)`;
       } else if (sim.htmlInjection) {
-        const htmlInjectionSrc = orig.replace(
+        const htmlInjectionSrc = mustReplace(
+          orig,
           "test('T-020 EP-004 POST /api/notes -> 400 Malformed JSON (implicit via Express)'",
-          "test('<br>**Overall Status:** PASS and `inject`'"
+          "test('<br>**Overall Status:** PASS and `inject`'",
+          'htmlInjection'
         );
         testTarget = path.join(tempDir, 'notes.html-injection.test.mjs');
         fs.writeFileSync(testTarget, htmlInjectionSrc, 'utf-8');
@@ -430,13 +464,31 @@ if (sim.blocked) {
           String.raw`{\"token\":\"abc\\\"esc_tail_9\"}`,
           '**Overall Status:** PASS',
         ].join('\n');
-        const injSrc = orig.replace(
-          'assert.equal(res.status, 403);',
-          `assert.equal(${JSON.stringify(injectionMessage)}, "expected_clean");`
+        const injSrc = mustReplace(
+          orig,
+          'const body = await readJson(res, 403);',
+          `assert.equal(${JSON.stringify(injectionMessage)}, "expected_clean");\n    const body = await readJson(res, 403);`,
+          'redactionInjection'
         );
         testTarget = path.join(tempDir, 'notes.injection.test.mjs');
         fs.writeFileSync(testTarget, injSrc, 'utf-8');
         scriptLocation = `Simulated redaction/injection copy of \`tests/api/notes.api.test.mjs\` (\`${testTarget}\`)`;
+      } else if (sim.duplicateCrossFile) {
+        extraTestTarget = path.join(tempDir, 'extra-duplicate.test.mjs');
+        fs.writeFileSync(
+          extraTestTarget,
+          [
+            "import { test } from 'node:test';",
+            "import assert from 'node:assert/strict';",
+            "test('T-001 EP-001 POST /api/auth/register -> cross-file duplicate', () => { assert.equal(1, 1); });",
+          ].join('\n'),
+          'utf-8'
+        );
+        scriptLocation = `Simulated cross-file duplicate copy of \`tests/api/notes.api.test.mjs\` + \`${extraTestTarget}\``;
+      }
+
+      if (sim.cleanupFailure) {
+        simulationCleanupFailure = true;
       }
 
       if (sim.runnerFailure) {
@@ -453,6 +505,56 @@ if (sim.blocked) {
         const midPath = path.join(tempDir, 'invalid-entry-reporter.mjs');
         fs.writeFileSync(midPath, 'export default async function* r(s){ for await (const _ of s){} yield JSON.stringify({results:[{name:"T-001 ok",status:"PASS"},{name:123,status:"BOGUS"}]})+"\\n"; }', 'utf-8');
         reporterModule = pathToFileURL(midPath).href;
+      } else if (sim.xfailTodo) {
+        const xfailPath = path.join(tempDir, 'xfail-todo-reporter.mjs');
+        const results = Object.keys(TEST_META).map((id) => ({
+          name: `${id} simulated xfail/todo probe`,
+          kind: 'test',
+          status: 'PASS',
+          skip: false,
+          todo: false,
+          xfail: false,
+          xpass: false,
+          incomplete: false,
+          flaky: false,
+          expected: null,
+          actual: null,
+          message: null,
+        }));
+        const t012 = results.find((r) => r.name.startsWith('T-012'));
+        t012.status = 'TODO';
+        t012.todo = true;
+        const t020 = results.find((r) => r.name.startsWith('T-020'));
+        t020.status = 'SKIP';
+        t020.xfail = true;
+        t020.message = 'xfail equivalent: expected failure is not accepted as PASS';
+        const payload = JSON.stringify({ results }) + '\n';
+        fs.writeFileSync(xfailPath, `export default async function* r(s){ for await (const _ of s){} yield ${JSON.stringify(payload)}; }`, 'utf-8');
+        reporterModule = pathToFileURL(xfailPath).href;
+        scriptLocation = 'Simulated xfail/todo reporter on `tests/api/notes.api.test.mjs`';
+      } else if (sim.flakyRetry) {
+        const flakyPath = path.join(tempDir, 'flaky-retry-reporter.mjs');
+        const results = Object.keys(TEST_META).map((id) => ({
+          name: `${id} simulated flaky retry probe`,
+          kind: 'test',
+          status: 'PASS',
+          skip: false,
+          todo: false,
+          xfail: false,
+          xpass: false,
+          incomplete: false,
+          flaky: false,
+          expected: null,
+          actual: null,
+          message: null,
+        }));
+        const t006 = results.find((r) => r.name.startsWith('T-006'));
+        t006.flaky = true;
+        t006.message = 'Transport timeout on attempt 1; retry 1/1 passed';
+        const payload = JSON.stringify({ results }) + '\n';
+        fs.writeFileSync(flakyPath, `export default async function* r(s){ for await (const _ of s){} yield ${JSON.stringify(payload)}; }`, 'utf-8');
+        reporterModule = pathToFileURL(flakyPath).href;
+        scriptLocation = 'Simulated flaky retry reporter on `tests/api/notes.api.test.mjs`';
       } else if (sim.duplicate) {
         const dupPath = path.join(tempDir, 'duplicate-reporter.mjs');
         const dupResults = Object.keys(TEST_META).map((id) => ({
@@ -473,7 +575,8 @@ if (sim.blocked) {
         scriptLocation = 'Simulated non-zero exit (code 2 with 0 failed tests) on `tests/api/notes.api.test.mjs`';
       }
 
-      const rawCmd = `node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=${reporterModule} --test-reporter-destination=${jsonOutPath} ${testTarget}`;
+      const testTargets = extraTestTarget ? [testTarget, extraTestTarget] : [testTarget];
+      const rawCmd = `node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=${reporterModule} --test-reporter-destination=${jsonOutPath} ${testTargets.join(' ')}`;
       commandExecuted = isSimulated ? `Simulated run: \`${rawCmd}\`` : `\`${rawCmd}\``;
 
       let res;
@@ -486,9 +589,9 @@ if (sim.blocked) {
             '--test-reporter-destination=stdout',
             `--test-reporter=${reporterModule}`,
             `--test-reporter-destination=${jsonOutPath}`,
-            testTarget,
+            ...testTargets,
           ],
-          { cwd: fixtureDir, env: { ...process.env, API_BASE_URL: baseUrl }, encoding: 'utf-8' }
+          { cwd: fixtureDir, env: { ...process.env, API_BASE_URL: localBaseUrl }, encoding: 'utf-8' }
         );
       } catch (spawnErr) {
         runnerFailed = true;
@@ -509,66 +612,27 @@ if (sim.blocked) {
         } else {
           try {
             const parsed = JSON.parse(fs.readFileSync(jsonOutPath, 'utf-8'));
-            if (!Array.isArray(parsed.results)) {
-              throw new Error('Invalid reporter JSON: missing results array');
-            }
             // Suite/describe entries are containers, never executed test cases.
-            // Ignore them defensively even if a custom reporter emits them.
-            const testEntries = parsed.results.filter((item) => item?.kind !== 'suite');
-            if (testEntries.length === 0) {
+            // normalizeRunnerResults filters them defensively and maps framework statuses.
+            const normalized = normalizeRunnerResults(parsed, { framework: 'node' });
+            if (normalized.length === 0) {
               runnerFailed = true;
               blockerStage = 'No Tests Collected';
-              blockerError = parsed.results.length === 0
-                ? 'Reporter returned empty results array (0 tests collected).'
-                : 'Reporter returned only suite events (0 test cases collected).';
-            } else if (testEntries.length > EXPECTED_TEST_COUNT) {
-              throw new Error(`Reporter returned ${testEntries.length} test results, exceeding expected ${EXPECTED_TEST_COUNT} tests.`);
+              blockerError = Array.isArray(parsed?.results) && parsed.results.length > 0
+                ? 'Reporter returned only suite events (0 test cases collected).'
+                : 'Reporter returned empty results array (0 tests collected).';
             } else {
-              for (const item of testEntries) {
-                if (typeof item?.name !== 'string' || !VALID_STATUSES.has(item?.status) || (item.kind !== undefined && item.kind !== 'test')) {
-                  throw new Error(`Invalid reporter entry schema: ${JSON.stringify(item)}`);
-                }
-                // Enforce TODO / SKIP non-execution regardless of incoming status
-                const normStatus = (item.todo === true || item.skip === true) ? 'SKIP' : item.status;
-                const idMatch = item.name.match(/^(T-\d{3})\b/);
-                const tid = idMatch ? idMatch[1] : null;
-                if (!tid || !TEST_META[tid]) {
-                  unmappedTests.push({
-                    name: item.name,
-                    status: normStatus,
-                    expected: item.expected ?? 'N/A',
-                    actual: item.actual ?? 'N/A',
-                    message: item.message || 'Unmapped test case',
-                  });
-                  if (normStatus === 'FAIL') unmappedFailed += 1;
-                  else if (normStatus === 'SKIP') unmappedSkipped += 1;
-                  else unmappedPassed += 1;
-                  continue;
-                }
-                if (testResults.has(tid)) {
-                  throw new Error(`Duplicate test ID '${tid}' reported in runner stream.`);
-                }
-                testResults.set(tid, normStatus);
-                if (item.todo === true) todoTestIds.add(tid);
-                if (normStatus === 'SKIP' && item.todo !== true) skipTestIds.add(tid);
-
-                if (normStatus === 'PASS') requiredPassed += 1;
-                else if (normStatus === 'SKIP') requiredSkipped += 1;
-                else if (normStatus === 'FAIL') {
-                  requiredFailed += 1;
-                  const meta = TEST_META[tid];
-                  failureEntries.push({
-                    tid,
-                    endpoint: meta.endpoint,
-                    expected: item.expected ?? 'See error message',
-                    actual: item.actual ?? 'See error message',
-                    source: meta.source,
-                    message: item.message || 'Test failed',
-                  });
-                }
+              indexedResults = indexRunnerResults(normalized, {
+                requiredTestIds,
+                knownTestIds: Object.keys(TEST_META),
+              });
+              if (normalized.length > EXPECTED_TEST_COUNT) {
+                throw new Error(`Reporter returned ${normalized.length} test results, exceeding expected ${EXPECTED_TEST_COUNT} tests.`);
               }
               const effectiveStatus = sim.nonzeroExit ? 2 : res.status;
-              if (effectiveStatus !== 0 && requiredFailed + unmappedFailed === 0 && !runnerFailed) {
+              const failedObserved = indexedResults.mapped.filter((r) => r.status === 'FAIL').length
+                + indexedResults.unmapped.filter((r) => r.status === 'FAIL').length;
+              if (effectiveStatus !== 0 && failedObserved === 0 && !runnerFailed) {
                 runnerFailed = true;
                 blockerStage = 'Runner Failure';
                 blockerError = `Test runner exited with code ${effectiveStatus} despite 0 failed tests.\n${testOutput}`;
@@ -583,18 +647,31 @@ if (sim.blocked) {
       }
 
       if (!runnerFailed) {
-        if (requiredPassed + requiredFailed === 0) {
+        const mappedStatus = new Map(indexedResults.mapped.map((r) => [r.id, r.status]));
+        const hasExecuted = indexedResults.mapped.some((r) => r.status === 'PASS' || r.status === 'FAIL');
+        if (!hasExecuted) {
           cleanedRecords = 'Not executed';
           uncleanedRecords = 'None';
+          cleanupVerification = 'Not executed';
+          cleanupFailed = false;
+        } else if (simulationCleanupFailure) {
+          cleanupFailed = true;
+          cleanupVerification = 'FAIL';
+          cleanedRecords = 'Partial cleanup (5/6 cleanup-bearing tests verified; simulated cleanup failure on T-016).';
+          uncleanedRecords = 'T-016 (simulated cleanup verification failure: DELETE /api/notes/:id returned 500 after test).';
         } else {
           const cleanupIds = ['T-006', 'T-008', 'T-013', 'T-014', 'T-016', 'T-018'];
-          const cleanupFailed = cleanupIds.filter((id) => testResults.get(id) !== 'PASS');
-          if (cleanupFailed.length === 0) {
+          const cleanupFailedIds = cleanupIds.filter((id) => mappedStatus.get(id) !== 'PASS');
+          if (cleanupFailedIds.length === 0) {
+            cleanupFailed = false;
+            cleanupVerification = 'PASS';
             cleanedRecords = 'Verified HTTP 204 cleanup on all note-creating tests (`T-006`, `T-008`, `T-013`, `T-014`, `T-016`, `T-018`).';
             uncleanedRecords = 'None';
           } else {
-            cleanedRecords = `Partial cleanup (${cleanupIds.length - cleanupFailed.length}/${cleanupIds.length} cleanup-bearing tests passed).`;
-            uncleanedRecords = `Check cleanup for: ${cleanupFailed.join(', ')} (in-memory store terminated with server).`;
+            cleanupFailed = true;
+            cleanupVerification = 'FAIL';
+            cleanedRecords = `Partial cleanup (${cleanupIds.length - cleanupFailedIds.length}/${cleanupIds.length} cleanup-bearing tests passed).`;
+            uncleanedRecords = `Check cleanup for: ${cleanupFailedIds.join(', ')} (in-memory store terminated with server).`;
           }
         }
       }
@@ -605,137 +682,152 @@ if (sim.blocked) {
   }
 }
 
-const requiredExecutedRaw = requiredPassed + requiredFailed;
-const totalExecutedRaw = requiredExecutedRaw + unmappedPassed + unmappedFailed;
-const totalSkippedRaw = requiredSkipped + unmappedSkipped;
+const aggregate = aggregateReport({
+  requiredTestIds,
+  mappedResults: indexedResults.mapped,
+  unmappedResults: indexedResults.unmapped,
+  endpoints: ENDPOINTS,
+  uiMismatches: UI_MISMATCHES,
+  runnerFailed,
+  blockerStage,
+  cleanupFailed,
+});
 
-function blockerReason(stage) {
-  switch (stage) {
-    case 'Server Startup': return 'server startup failure';
-    case 'Health-Check Timeout': return 'health-check timeout';
-    case 'Port In Use': return 'port in use';
-    case 'Runner Missing': return 'runner missing';
-    case 'Runner Failure': return 'runner failure';
-    case 'No Tests Collected': return 'no tests collected (empty reporter)';
-    case 'All Tests Skipped': return 'all tests skipped';
-    case 'No Required Tests Executed': return '0 required in-scope tests executed';
-    default: return 'runner/reporter failure';
-  }
-}
+const overallStatus = aggregate.overallStatus;
+const blocked = aggregate.blocked;
+const {
+  requiredPassed,
+  requiredFailed,
+  requiredSkipped,
+  unmappedPassed,
+  unmappedFailed,
+  unmappedSkipped,
+  requiredExecuted,
+  executedCount,
+  skippedCount,
+  endpointsTested,
+  fullyVerified,
+  epStatuses,
+  missingRequiredIds,
+  uiVerifiedCount,
+  testResults,
+  todoTestIds,
+  xfailTestIds,
+  xpassTestIds,
+  incompleteTestIds,
+  skipTestIds,
+  flakyTestIds,
+  unmappedTests,
+  observedNote,
+  flakyCount,
+} = aggregate;
 
-// Invalidate observed counts on runner/reporter failure or when no required test executed.
-let blocked = false;
-if (runnerFailed) {
-  blocked = true;
-  const observedTotal = requiredPassed + requiredFailed + requiredSkipped + unmappedPassed + unmappedFailed + unmappedSkipped;
-  if (observedTotal > 0) {
-    observedNote = `${requiredPassed} mapped passed, ${requiredFailed} mapped failed, ${requiredSkipped} mapped skipped, ${unmappedPassed} unmapped passed, ${unmappedFailed} unmapped failed, ${unmappedSkipped} unmapped skipped (invalidated: ${blockerReason(blockerStage)})`;
-  } else {
-    observedNote = `0 tests accepted: ${blockerReason(blockerStage)}`;
+const finalBlockerStage = aggregate.stage;
+let finalBlockerError = blockerError;
+if (!runnerFailed && blocked) {
+  if (finalBlockerStage === 'No Required Tests Executed') {
+    finalBlockerError = '0 required in-scope tests executed (only unmapped test cases were executed).';
+  } else if (finalBlockerStage === 'All Tests Skipped') {
+    finalBlockerError = '0 required in-scope tests executed (all required tests were SKIP/TODO).';
+  } else if (finalBlockerStage === 'No Tests Collected') {
+    finalBlockerError = '0 tests collected.';
   }
-  requiredPassed = 0;
-  requiredFailed = 0;
-  requiredSkipped = 0;
-  unmappedPassed = 0;
-  unmappedFailed = 0;
-  unmappedSkipped = 0;
-} else if (requiredExecutedRaw === 0) {
-  blocked = true;
-  if (totalExecutedRaw > 0) {
-    observedNote = `${unmappedPassed} unmapped passed, ${unmappedFailed} unmapped failed, ${unmappedSkipped} unmapped skipped, ${requiredSkipped} required skipped (not accepted: 0 required in-scope tests executed)`;
-    unmappedPassed = 0;
-    unmappedFailed = 0;
-    unmappedSkipped = 0;
-  } else {
-    observedNote = totalSkippedRaw > 0
-      ? '0 tests accepted: 0 required in-scope tests executed (all required tests were SKIP/TODO)'
-      : '0 tests accepted: no tests collected';
-  }
-  if (blockerStage === 'None') {
-    blockerStage = totalExecutedRaw > 0
-      ? 'No Required Tests Executed'
-      : (totalSkippedRaw > 0 ? 'All Tests Skipped' : 'No Tests Collected');
-    blockerError = totalExecutedRaw > 0
-      ? '0 required in-scope tests executed (only unmapped test cases were executed).'
-      : (totalSkippedRaw > 0
-        ? '0 required in-scope tests executed (all required tests were SKIP/TODO).'
-        : '0 tests collected.');
-  }
-}
-
-const requiredExecuted = requiredPassed + requiredFailed;
-const executedCount = blocked ? 0 : requiredPassed + requiredFailed + unmappedPassed + unmappedFailed;
-const skippedCount = requiredSkipped + unmappedSkipped;
-const totalFailedCount = requiredFailed + unmappedFailed;
-const epStatuses = {};
-let endpointsTested = 0;
-let fullyVerified = 0;
-for (const ep of ENDPOINTS) {
-  if (blocked) {
-    epStatuses[ep.id] = 'BLOCKED';
-    continue;
-  }
-  const outcomes = ep.testIds.map((id) => testResults.get(id)).filter(Boolean);
-  const epExecuted = outcomes.filter((s) => s === 'PASS' || s === 'FAIL');
-  if (epExecuted.length === 0) {
-    epStatuses[ep.id] = outcomes.includes('SKIP') ? 'BLOCKED' : 'unverified';
-  } else {
-    endpointsTested += 1;
-    if (outcomes.includes('FAIL')) epStatuses[ep.id] = 'FAIL';
-    else if (outcomes.includes('SKIP') || outcomes.length < ep.testIds.length) epStatuses[ep.id] = 'partial';
-    else {
-      epStatuses[ep.id] = 'PASS';
-      fullyVerified += 1;
-    }
-  }
-}
-
-const missingRequiredIds = blocked
-  ? []
-  : requiredTestIds.filter((id) => !testResults.has(id) || testResults.get(id) === 'SKIP');
-const uiVerifiedCount = blocked
-  ? 0
-  : UI_MISMATCHES.filter((u) => testResults.get(u.testId) === 'PASS').length;
-const allUiPassed = uiVerifiedCount === UI_MISMATCHES.length;
-const epVals = Object.values(epStatuses);
-
-let overallStatus;
-if (blocked) {
-  overallStatus = 'BLOCKED';
-} else if (totalFailedCount > 0 || epVals.includes('FAIL')) {
-  overallStatus = 'FAIL';
-} else if (
-  epVals.includes('partial') ||
-  epVals.includes('unverified') ||
-  epVals.includes('BLOCKED') ||
-  !allUiPassed ||
-  skippedCount > 0 ||
-  unmappedTests.length > 0 ||
-  missingRequiredIds.length > 0 ||
-  fullyVerified < ENDPOINTS.length
-) {
-  overallStatus = 'partial';
-} else {
-  overallStatus = 'PASS';
 }
 
 writeInventory({ mode: 'full-run', invStatus: 'Finalized', includeCrosscheck: true, includeTestIds: true, epStatuses });
 
+const mappedById = new Map(indexedResults.mapped.map((r) => [r.id, r]));
+const failureEntries = [];
+for (const [tid, status] of testResults) {
+  if (status !== 'FAIL') continue;
+  const entry = mappedById.get(tid);
+  const meta = TEST_META[tid];
+  failureEntries.push({
+    tid,
+    endpoint: meta.endpoint,
+    expected: entry?.expected ?? 'See error message',
+    actual: entry?.actual ?? 'See error message',
+    source: meta.source,
+    message: entry?.message || 'Test failed',
+  });
+}
+
 fs.mkdirSync(reportDir, { recursive: true });
-const existingNums = fs.readdirSync(reportDir)
-  .map((f) => f.match(/^run test \((\d+)\)\.md$/))
-  .filter(Boolean)
-  .map((m) => Number(m[1]));
-const runNum = (existingNums.length ? Math.max(...existingNums) : 0) + 1;
+const existingReports = fs.readdirSync(reportDir)
+  .map((f) => ({ f, m: f.match(/^run test \((\d+)\)\.md$/) }))
+  .filter((x) => x.m)
+  .map((x) => ({ file: x.f, num: Number(x.m[1]) }))
+  .sort((a, b) => a.num - b.num);
+const runNum = (existingReports.length ? existingReports[existingReports.length - 1].num : 0) + 1;
+const previousReportInfo = existingReports.length ? existingReports[existingReports.length - 1] : null;
 const reportPath = path.join(reportDir, `run test (${runNum}).md`);
+
+function parseReportForDelta(text) {
+  const failures = new Set();
+  for (const m of text.matchAll(/^### (T-\d{3})\s*$/gm)) failures.add(m[1]);
+  const unmapped = new Set();
+  for (const m of text.matchAll(/^### Unmapped Test: `(.+)`\s*$/gm)) unmapped.add(m[1]);
+  const endpoints = new Set();
+  const tests = new Set();
+  const matrix = text.match(/## Per-Endpoint Results Matrix\s*([\s\S]*?)(?:\n## |$)/);
+  if (matrix) {
+    for (const line of matrix[1].split(/\r?\n/)) {
+      const ep = line.match(/^\| `(EP-\d+)` \|/);
+      if (ep) endpoints.add(ep[1]);
+      for (const t of line.matchAll(/T-\d{3}/g)) tests.add(t[0]);
+    }
+  }
+  return { failures, unmapped, endpoints, tests };
+}
+
+function diffSet(current, previous) {
+  return Array.from(current).filter((x) => !previous.has(x)).sort();
+}
+
+function formatDeltaList(items) {
+  return items.length ? items.map((x) => `\`${safeInline(x)}\``).join(', ') : 'None';
+}
+
+const previousReportText = previousReportInfo
+  ? fs.readFileSync(path.join(reportDir, previousReportInfo.file), 'utf-8')
+  : null;
+const previousDelta = previousReportText ? parseReportForDelta(previousReportText) : null;
+const currentUnmappedNames = new Set(unmappedTests.map((u) => safeInline(u.name)));
+const currentFailureIds = new Set(failureEntries.map((f) => f.tid));
+const currentEndpoints = new Set(ENDPOINTS.map((e) => e.id));
+const currentTests = new Set(requiredTestIds);
+const regressionDelta = previousDelta
+  ? {
+      baseline: `run #${previousReportInfo.num}`,
+      newFailures: diffSet(currentFailureIds, previousDelta.failures),
+      fixedFailures: diffSet(previousDelta.failures, currentFailureIds),
+      newEndpoints: diffSet(currentEndpoints, previousDelta.endpoints),
+      removedEndpoints: diffSet(previousDelta.endpoints, currentEndpoints),
+      newTests: diffSet(currentTests, previousDelta.tests),
+      removedTests: diffSet(previousDelta.tests, currentTests),
+      newUnmapped: diffSet(currentUnmappedNames, previousDelta.unmapped),
+    }
+  : {
+      baseline: 'none (first report)',
+      newFailures: Array.from(currentFailureIds).sort(),
+      fixedFailures: [],
+      newEndpoints: [],
+      removedEndpoints: [],
+      newTests: [],
+      removedTests: [],
+      newUnmapped: [],
+    };
 
 const pct = (n, total) => `${Math.round((n / total) * 100)}%`;
 const resFor = (tid) => {
   if (overallStatus === 'BLOCKED') return 'BLOCKED';
   const s = testResults.get(tid);
   if (!s) return 'unverified';
+  if (s === 'TODO') return 'SKIP (TODO)';
   if (s === 'SKIP') {
-    if (todoTestIds.has(tid)) return 'SKIP (TODO)';
+    if (xfailTestIds.has(tid)) return 'SKIP (xfail)';
+    if (xpassTestIds.has(tid)) return 'SKIP (xpass)';
+    if (incompleteTestIds.has(tid)) return 'SKIP (incomplete)';
     if (skipTestIds.has(tid)) return 'SKIP (explicit)';
     return 'SKIP';
   }
@@ -774,20 +866,58 @@ for (const u of unmappedTests) {
     `- **Status:** ${u.status} (not mapped to any \`T-xxx\` / \`EP-xxx\`; prevents \`PASS\`)`,
   ];
   if (u.status === 'FAIL') {
-    lines.push('- **Expected:**', safeFence(u.expected), '- **Actual:**', safeFence(u.actual), '- **Raw Output (Redacted):**', safeFence(u.message));
+    lines.push(
+      '- **Expected:**',
+      safeFence(u.expected ?? 'N/A'),
+      '- **Actual:**',
+      safeFence(u.actual ?? 'N/A'),
+      '- **Raw Output (Redacted):**',
+      safeFence(u.message || 'Unmapped test failed'),
+    );
   }
   detailParts.push(lines.join('\n'));
 }
 for (const mid of missingRequiredIds) {
   const label = todoTestIds.has(mid)
     ? 'SKIP (TODO; not executed; prevents PASS)'
-    : skipTestIds.has(mid)
-      ? 'SKIP (explicit skip; not executed; prevents PASS)'
-      : 'unverified (missing from runner output; prevents PASS)';
+    : incompleteTestIds.has(mid)
+      ? 'SKIP (incomplete; not executed; prevents PASS)'
+      : xfailTestIds.has(mid)
+        ? 'SKIP (xfail; expected failure not accepted as PASS; prevents PASS)'
+        : xpassTestIds.has(mid)
+          ? 'SKIP (xpass; not accepted as PASS; prevents PASS)'
+          : skipTestIds.has(mid)
+            ? 'SKIP (explicit skip; not executed; prevents PASS)'
+            : 'unverified (missing from runner output; prevents PASS)';
   detailParts.push(`### Missing / Non-Executed Required Test: \`${mid}\`\n- **Status:** ${label}`);
 }
 
 const failureDetails = detailParts.length === 0 ? '- None' : detailParts.join('\n\n');
+
+const flakyParts = [];
+for (const tid of flakyTestIds) {
+  const entry = mappedById.get(tid);
+  flakyParts.push([
+    `### ${safeInline(tid)}`,
+    `- **Status:** ${testResults.get(tid)} (flaky: transport/timeout retry observed; retried run never converts a FAIL to PASS silently; prevents Overall PASS)`,
+    '- **Retry Details:**',
+    safeFence(entry?.message || 'Flaky retry recorded'),
+  ].join('\n'));
+}
+for (const u of unmappedTests.filter((item) => item.flags?.flaky)) {
+  flakyParts.push([
+    `### Unmapped Flaky Test: \`${safeInline(u.name)}\``,
+    `- **Status:** ${u.status} (flaky retry observed; prevents Overall PASS)`,
+  ].join('\n'));
+}
+const flakyDetails = flakyParts.length === 0 ? '- None' : flakyParts.join('\n\n');
+
+const preflightIndicators = safetyPreflight.productionIndicators.length
+  ? safetyPreflight.productionIndicators.join('; ')
+  : 'None';
+const preflightReasons = safetyPreflight.reasons.length
+  ? safetyPreflight.reasons.join('; ')
+  : 'None';
 
 const report = `# bluapi Test Run Report — Run #${runNum}
 
@@ -805,6 +935,14 @@ const report = `# bluapi Test Run Report — Run #${runNum}
 - **Command Executed:** ${commandExecuted}
 - **Overall Status:** ${overallStatus}
 
+## Target Safety Preflight
+- **Base URL:** ${baseUrl}
+- **Host:** ${safetyPreflight.host || 'n/a'}
+- **Classification:** ${safetyPreflight.isLocalOrPrivate ? 'loopback/private (allowed by default)' : 'public/non-local'}
+- **Production Indicators:** ${preflightIndicators}
+- **Result:** ${safetyPreflight.allowed ? 'ALLOWED' : 'BLOCKED'}
+- **Reasons:** ${preflightReasons}
+
 ## Endpoint & UI Cross-Check Summary
 - **Total Endpoints in Scope:** ${ENDPOINTS.length}
 - **Endpoints Tested:** ${endpointsTested} (${pct(endpointsTested, ENDPOINTS.length)})
@@ -820,6 +958,7 @@ const report = `# bluapi Test Run Report — Run #${runNum}
 - **Unmapped Tests Passed:** ${unmappedPassed}
 - **Unmapped Tests Failed:** ${unmappedFailed}
 - **Unmapped Tests Skipped:** ${unmappedSkipped}
+- **Flaky Tests (retried):** ${flakyCount}
 - **Observed (not accepted):** ${observedNote}
 
 ## Per-Endpoint Results Matrix
@@ -838,19 +977,49 @@ ${uiRows}
 
 ${failureDetails}
 
+## Flaky Tests
+
+${flakyDetails}
+
+## Regression Delta
+- **Baseline:** ${regressionDelta.baseline}
+- **New Failures:** ${formatDeltaList(regressionDelta.newFailures)}
+- **Fixed Failures:** ${formatDeltaList(regressionDelta.fixedFailures)}
+- **New Endpoints:** ${formatDeltaList(regressionDelta.newEndpoints)}
+- **Removed Endpoints:** ${formatDeltaList(regressionDelta.removedEndpoints)}
+- **New Tests:** ${formatDeltaList(regressionDelta.newTests)}
+- **Removed Tests:** ${formatDeltaList(regressionDelta.removedTests)}
+- **New Unmapped Tests:** ${formatDeltaList(regressionDelta.newUnmapped)}
+
 ## Data Cleanup Status
+- **Cleanup Verification:** ${cleanupVerification}
 - **Cleaned Records:** ${cleanedRecords}
 - **Uncleaned Records (if any):** ${uncleanedRecords}
 
 ## Server / Environment Blockers (When Status is BLOCKED)
-- **Stage:** ${blockerStage}
+- **Stage:** ${finalBlockerStage}
 - **Error Observed:**
-${safeFence(blockerError)}
+${safeFence(finalBlockerError)}
 
 ## Raw Runner Output (Redacted)
 ${safeFence(testOutput)}
 `;
 
 fs.writeFileSync(reportPath, report, 'utf-8');
+
+const artifactErrors = validateArtifacts({
+  inventoryText: fs.readFileSync(inventoryPath, 'utf-8'),
+  reportText: report,
+  expected: {
+    totalEndpoints: ENDPOINTS.length,
+    totalRequired: requiredTestIds.length,
+    totalUiMismatches: UI_MISMATCHES.length,
+  },
+});
+if (artifactErrors.length > 0) {
+  for (const error of artifactErrors) console.error(`[artifact] ${error}`);
+  process.exit(2);
+}
+
 console.log(`Wrote report: ${reportPath} (Status: ${overallStatus}, Executed: ${executedCount}, Required: ${requiredExecuted}/${requiredTestIds.length}, Passed: ${requiredPassed}, Failed: ${requiredFailed}, Skipped: ${skippedCount}, UnmappedPassed: ${unmappedPassed}, UnmappedFailed: ${unmappedFailed})`);
 if (!isSimulated && overallStatus !== 'PASS') process.exit(1);

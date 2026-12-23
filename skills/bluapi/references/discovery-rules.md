@@ -20,6 +20,14 @@ Use these rules during **Stage 1 (Discovery)** and **Stage 2 (Contract Verificat
 4. **Out-of-Scope Protocols:**
    - `bluapi` covers **REST (HTTP/JSON/multipart)** and **GraphQL**.
    - **gRPC, WebSocket, SOAP, and tRPC** are out of scope; if detected, record them as `"out of scope (<protocol>)"` in the inventory without generating tests.
+5. **OpenAPI / Swagger Cross-Verification:**
+   - If `openapi.{json,yaml,yml}`, `swagger.{json,yaml,yml}`, or a framework spec route exists, parse it and cross-verify every operation, method, path, auth scheme, request field, and response status/shape against actual source (`file:line`).
+   - Record each discrepancy in `## OpenAPI / Swagger Contract Diff` (spec-only, source-only, or mismatched entries) and include the contract diff in the report. Specs are evidence, not proof: source remains authoritative when they disagree, and differences must be reported, never hidden.
+6. **GraphQL Inventory Rules:**
+   - Inventory each `Query` and `Mutation` operation as its own endpoint (`EP-xxx`) with `POST /graphql` (or the verified route), operation type, arguments/input types, and response selection shape; do not collapse all operations into one endpoint.
+   - Verify auth/ownership per field/resolver (including nested field resolvers and object-level ownership checks) with `file:line`; a public query field does not make sibling mutations public.
+   - Verify error mapping via `errors[].extensions.code` (e.g. `UNAUTHENTICATED`, `FORBIDDEN`, `BAD_USER_INPUT`, `GRAPHQL_VALIDATION_FAILED`, `NOT_FOUND`, `CONFLICT`, `TOO_MANY_REQUESTS`, `INTERNAL_SERVER_ERROR`) on HTTP `200` when that is the framework behavior.
+   - Record introspection/SDL rules: whether introspection is enabled in each environment, whether SDL files (`**/*.graphql`, `**/*.gql`) are the source of truth, and any depth/complexity/rate limits verified in code.
 
 ---
 
@@ -54,4 +62,4 @@ Use these rules during **Stage 1 (Discovery)** and **Stage 2 (Contract Verificat
 
 ### 7. Serverless & GraphQL
 - **Serverless (AWS Lambda / Vercel / Cloudflare Workers):** `serverless.yml` / `template.yaml` HTTP events, `functions/**`, `api/**`.
-- **GraphQL:** `**/*.graphql`, `**/*.gql`, `src/resolvers/**`; trace `POST /graphql`, `Query`/`Mutation` signatures, input types, and `extensions.code` errors.
+- **GraphQL:** `**/*.graphql`, `**/*.gql`, `src/resolvers/**`; trace `POST /graphql`, every `Query`/`Mutation` operation as its own `EP-xxx`, input types, per-field auth/ownership, `extensions.code` errors, and introspection/SDL rules.

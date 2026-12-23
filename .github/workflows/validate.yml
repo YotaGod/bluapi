@@ -20,6 +20,9 @@ jobs:
       - name: Run static skill, installer & fixture validation
         run: python3 tests/validate.py
 
+      - name: Run bluapi deterministic helper tests
+        run: node --test tests/test-helpers.mjs
+
       - name: Run shellcheck on scripts/install.sh
         run: shellcheck scripts/install.sh
 
@@ -91,7 +94,7 @@ jobs:
           sleep 1
           BLUAPI_FORCE_REMOTE=1 BLUAPI_RAW_BASE="http://127.0.0.1:18923" \
             "$INST" --target "$WORKDIR/remote-ok"
-          [[ -f "$WORKDIR/remote-ok/SKILL.md" ]]
+          [[ -f "$WORKDIR/remote-ok/SKILL.md" && -f "$WORKDIR/remote-ok/scripts/redact.mjs" && -f "$WORKDIR/remote-ok/scripts/safety-preflight.mjs" ]]
           kill "$SERVER_PID" >/dev/null 2>&1 || true
           SERVER_PID=""
 
@@ -167,6 +170,7 @@ jobs:
             $env:BLUAPI_RAW_BASE = "http://127.0.0.1:18925"
             & $Installer -Target (Join-Path $WorkDir "remote-ok")
             if (-not (Test-Path (Join-Path $WorkDir "remote-ok\SKILL.md"))) { throw "Remote install failed" }
+            if (-not (Test-Path (Join-Path $WorkDir "remote-ok\scripts\redact.mjs"))) { throw "Missing helper scripts in remote install" }
 
             $env:BLUAPI_RAW_BASE = "http://127.0.0.1:9/nonexistent"
             $Failed = $false
@@ -418,3 +422,31 @@ jobs:
           ! grep -qF "### Unmapped Test: \`<br>" "$RPT_HTML"
           grep -qF "&lt;br&gt;**Overall Status:** PASS and 'inject'" "$RPT_HTML"
           test "$(grep -c '^- \*\*Overall Status:\*\*' "$RPT_HTML")" -eq 1
+
+          node run-demo.mjs --simulate-xfail-todo
+          RPT_XF="blu-result/bluapi/reports/run test (21).md"
+          grep -qF "**Overall Status:** partial" "$RPT_XF"
+          grep -qF "SKIP (xfail)" "$RPT_XF"
+          grep -qF "SKIP (TODO)" "$RPT_XF"
+
+          node run-demo.mjs --simulate-duplicate-cross-file
+          RPT_DCF="blu-result/bluapi/reports/run test (22).md"
+          grep -qF "**Overall Status:** BLOCKED" "$RPT_DCF"
+          grep -qF "**Stage:** Runner Failure" "$RPT_DCF"
+          grep -qF "Duplicate test ID 'T-001'" "$RPT_DCF"
+
+          node run-demo.mjs --simulate-cleanup-failure
+          RPT_CLN="blu-result/bluapi/reports/run test (23).md"
+          grep -qF "**Overall Status:** partial" "$RPT_CLN"
+          grep -qF "**Cleanup Verification:** FAIL" "$RPT_CLN"
+
+          node run-demo.mjs --simulate-flaky-retry
+          RPT_FLK="blu-result/bluapi/reports/run test (24).md"
+          grep -qF "**Overall Status:** partial" "$RPT_FLK"
+          grep -qF "**Flaky Tests (retried):** 1" "$RPT_FLK"
+
+          node run-demo.mjs --simulate-prod-target
+          RPT_PRD="blu-result/bluapi/reports/run test (25).md"
+          grep -qF "**Overall Status:** BLOCKED" "$RPT_PRD"
+          grep -qF "**Stage:** Target Safety Preflight" "$RPT_PRD"
+          grep -qF "**Result:** BLOCKED" "$RPT_PRD"

@@ -111,6 +111,15 @@ C:\path\to\bluapi\scripts\install.ps1 -Scope project -Agent all -Uninstall
 
 ---
 
+## Repository Layout
+
+- `skills/bluapi/SKILL.md` & `skills/bluapi/references/`: Core 6-stage lifecycle, discovery rules, frontend cross-check, test patterns, and templates (with Target Safety Preflight, Regression Delta, and OpenAPI/GraphQL support).
+- `skills/bluapi/scripts/`: Zero-dependency Node.js ESM helpers (`redact.mjs`, `runner-results.mjs`, `aggregate-report.mjs`, `validate-artifacts.mjs`, `safety-preflight.mjs`) installed alongside the skill.
+- `scripts/install.sh` & `scripts/install.ps1`: Cross-platform atomic installers with ownership guard and `--uninstall`.
+- `tests/`: Static validator (`validate.py`), helper unit tests (`test-helpers.mjs`), scenarios, and `express-sample` fixture.
+
+---
+
 ## License
 
 MIT — see [LICENSE](LICENSE).

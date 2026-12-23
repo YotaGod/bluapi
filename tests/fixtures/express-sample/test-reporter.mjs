@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-test('json-reporter maps test.todo and test.skip to SKIP with todo/skip audit flags', () => {
+test('json-reporter maps test.todo to TODO and test.skip to SKIP with todo/skip audit flags', () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bluapi-rep-'));
   const fixtureDir = path.resolve(import.meta.dirname);
   const sampleTest = path.join(tmpDir, 'sample.test.mjs');
@@ -45,7 +45,7 @@ test('json-reporter maps test.todo and test.skip to SKIP with todo/skip audit fl
     assert.equal(tSkip.status, 'SKIP');
     assert.equal(tSkip.skip, true);
 
-    assert.equal(tTodo.status, 'SKIP');
+    assert.equal(tTodo.status, 'TODO');
     assert.equal(tTodo.todo, true);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });

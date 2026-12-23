@@ -98,5 +98,8 @@
   - `403`: `{ error }` (`src/routes/notes.js:30`)
   - `404`: `{ error }` (`src/routes/notes.js:27`)
 
+## OpenAPI / Swagger Contract Diff
+- Not present (no OpenAPI/Swagger spec found in fixture).
+
 ## Removed / Moved Endpoints
 - None

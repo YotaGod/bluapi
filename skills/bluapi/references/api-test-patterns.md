@@ -8,10 +8,35 @@ Use these patterns in **Stage 4 (Test Planning & Generation)** and **Stage 5 (Li
 
 1. **Runner Detection:** Detect and reuse the project's existing runner (`@playwright/test`, `vitest`, `jest`, `pytest`, `phpunit`/`pest`, `go test`, or Node's built-in `node --test`). If a required test dependency is missing, check whether an existing built-in runner (`node --test` + `fetch`, Python `unittest`) can be used without installing packages; if you add a test dependency, record it in the report.
 2. **Never Edit App Source to Pass Tests:** Never alter backend source code just to make a failing API test pass; report the failure with `file:line`.
-3. **Anti-Production & DB Safety:** Never run mutating tests against production URLs/DBs, and never run migrations or destructive seeds without explicit user permission.
-4. **Isolation & Cleanup:** Create shared fixtures/resources in `beforeAll` (never rely on test execution order), use unique per-run IDs (`Date.now()` / `uuid4()`), clean up in `afterAll`, and record any uncleaned data.
-5. **Secret Redaction:** Redact `Authorization`, passwords, API keys, and cookies (`Bearer ***REDACTED***`) in logs, `Raw Runner Output`, and reports.
-6. **Test Naming & ID Mapping Contract:** Every generated test title/name MUST begin with its inventory `T-xxx` ID (e.g. `T-008 EP-004 POST /api/notes -> 201 Happy Path`) so Stage 5 maps runner output deterministically. For language identifiers that forbid hyphens, use an equivalent documented mapping: pytest/PHPUnit methods `test_T_xxx_...` -> `T-xxx`, Go subtest names starting with `T-xxx` -> `T-xxx`, Pest test titles starting with `T-xxx` -> `T-xxx`. Suite/`describe` titles are containers and never satisfy a `T-xxx` ID. The `T-xxx` IDs in the snippets below are illustrative; replace them with IDs assigned in the project inventory.
+3. **Anti-Production, DB Safety & Preflight:** Never run mutating tests against production URLs/DBs, and never run migrations or destructive seeds without explicit user permission. Before starting a server or issuing requests, run `scripts/safety-preflight.mjs`: default to loopback/private hosts only and reject public/production indicators (`NODE_ENV=production`, `.env.production`, remote DB URLs) unless the user explicitly opts in.
+4. **Isolation, Timeouts, Retries & Verified Cleanup:** Create shared fixtures/resources in `beforeAll` (never rely on test execution order), use unique per-run IDs (`Date.now()` / `uuid4()`), set an explicit timeout on every request/test, and clean up in `finally` / `afterAll` / `t.Cleanup` even when tests fail. Verify cleanup by re-querying or deleting and confirming absence (`204`/`404`/absent from list); record any uncleaned data. Never retry assertion failures; retry transport errors/timeouts at most once and mark the test `flaky` (a retried test never silently turns `FAIL` into `PASS`, and any flaky retry prevents `PASS`).
+5. **Response Contract Assertions (Mandatory):** Every test MUST assert status code, `Content-Type`, response shape/required fields/field types, empty body for `204`, error body shape, and absence of sensitive fields (`password`/hash/token) not allowed by the verified contract. See the checklist in Section 3.
+6. **Secret Redaction:** Redact `Authorization`, passwords, API keys, cookies, `refresh_token`, `id_token`, `client_secret`, and `set-cookie` (`Bearer ***REDACTED***`) in logs, `Raw Runner Output`, and reports. Use the installed `scripts/redact.mjs` helper as the single source of truth.
+7. **Test Naming & ID Mapping Contract:** Every generated test title/name MUST begin with its inventory `T-xxx` ID (e.g. `T-008 EP-004 POST /api/notes -> 201 Happy Path`) so Stage 5 maps runner output deterministically. For language identifiers that forbid hyphens, use an equivalent documented mapping: pytest/PHPUnit methods `test_T_xxx_...` -> `T-xxx`, Go subtest names starting with `T-xxx` -> `T-xxx`, Pest test titles starting with `T-xxx` -> `T-xxx`, JUnit/Spring/ASP.NET methods `test_T_xxx_...` -> `T-xxx`. Suite/`describe` titles are containers and never satisfy a `T-xxx` ID. The `T-xxx` IDs in the snippets below are illustrative; replace them with IDs assigned in the project inventory.
+8. **Deterministic Helpers:** Normalize runner output with `scripts/runner-results.mjs`, aggregate metrics/status with `scripts/aggregate-report.mjs`, and validate inventory/report consistency with `scripts/validate-artifacts.mjs`. Framework statuses `skip`/`fixme`/`todo`/`xfail`/`xpass`/`incomplete` are never `PASS`.
+
+### Runner Status Mapping (implemented by `scripts/runner-results.mjs`)
+
+| Framework / Input | PASS | FAIL | SKIP | TODO / Non-PASS audit flag |
+|---|---|---|---|---|
+| Node test JSON envelope | `test:pass` | `test:fail` | `skip: true` / `SKIP` | `todo: true` / `TODO`; `kind: "suite"` events dropped |
+| Playwright JSON | `expected` / passed result | `unexpected`, `failed`, `timedOut`, `interrupted` | `skipped` + `skip` annotation | `fixme` annotation -> `TODO`; `flaky` retry -> `PASS` + `flaky` flag (overall non-PASS) |
+| Jest / Vitest JSON | `passed` | `failed` | `pending`, `skipped`, `disabled` | `todo` -> `TODO` |
+| pytest JUnit XML | passed testcase | `failure` / `error` | `skipped` | `pytest.xfail` -> `SKIP` (`xfail` flag); `pytest.xpass` -> `SKIP` (`xpass` flag); never `PASS` |
+| Go `go test -json` | `Action: pass` | `Action: fail` | `Action: skip` (`t.Skip`) | Parent tests containing subtests are containers and dropped |
+| PHPUnit JUnit XML | passed testcase | `failure` / `error` | `<skipped>` | `incomplete` -> `TODO` (`incomplete` flag); never `PASS` |
+
+### Machine-Readable Reporter Commands
+
+| Framework | Reporter Command (write JSON/XML to `blu-result/` or a temp dir) |
+|---|---|
+| Playwright | `npx playwright test tests/api --reporter=json > blu-result/playwright-results.json` (or `PLAYWRIGHT_JSON_OUTPUT_NAME=blu-result/playwright-results.json`) |
+| Vitest | `npx vitest run tests/api --reporter=json --outputFile=blu-result/vitest-results.json` |
+| Jest | `npx jest tests/api --json --outputFile=blu-result/jest-results.json` |
+| Node `node --test` | `node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=./json-reporter.mjs --test-reporter-destination=<tmp>/results.json tests/api/*.test.mjs` (fixture envelope `{ results: [...] }`; parse with `normalizeRunnerResults(..., { framework: 'node' })`) |
+| pytest | `pytest tests/api -v --junitxml=blu-result/pytest-results.xml` |
+| Go | `go test -json ./tests/api/... > blu-result/go-results.jsonl` |
+| PHPUnit | `vendor/bin/phpunit --log-junit blu-result/phpunit-results.xml tests/Feature/ApiNotesTest.php` |
 
 ---
 
@@ -28,14 +53,74 @@ Include all scenarios applicable to the verified contract:
 
 ---
 
-## 3. Playwright `playwright.request.newContext()` (Worker-Scoped)
+## 3. Response Contract Assertion Checklist (Mandatory for Every Test)
 
-Run with: `npx playwright test tests/api --reporter=list`
+Status-only assertions are insufficient. Every test MUST assert:
+
+1. **HTTP status code:** exact verified status; accept an alternative set only when the contract explicitly documents it.
+2. **`Content-Type`:** JSON endpoints return `application/json` (charset allowed); `204`/file endpoints follow their contract.
+3. **Shape, required fields & field types:** assert required top-level/nested fields exist, arrays are arrays, and scalar values have the expected type.
+4. **Empty body for `204`:** assert the body is empty (`await res.text() === ''`, `response.content == b""`, `assertNoContent()`).
+5. **Error body shape:** error responses assert a non-empty documented error field/object (`error`, `message`, `code`, or GraphQL `errors[].extensions.code`).
+6. **No sensitive fields:** recursively assert responses contain no `password`, `password_hash`/`passwd`, `secret`, `api_key`, `session`, or `cookie`. A token field is allowed ONLY when the verified contract explicitly returns it (e.g. login); password hashes and unrelated secrets are never acceptable.
+7. **Cleanup verification:** delete resources in `finally`/`afterAll` even when a test fails, then re-query (expect `404`/absent from list) or re-delete (`404`) to prove cleanup succeeded; list any uncleaned records.
+8. **Timeout & retry discipline:** every request/test has a bounded timeout. Retry only transport errors/timeouts at most once and mark the test `flaky`; never retry assertion failures and never turn `FAIL` into `PASS`.
+
+```js
+// Reusable Node/fetch assertions (mirror the helpers in the fixture suite).
+async function expectJson(res, expectedStatus) {
+  assert.equal(res.status, expectedStatus);
+  assert.match(res.headers.get('content-type') || '', /application\/json/i);
+  const body = await res.json();
+  assertNoSensitiveFields(body);
+  return body;
+}
+
+async function expectNoContent(res) {
+  assert.equal(res.status, 204);
+  assert.equal(await res.text(), '');
+}
+
+function assertErrorShape(body) {
+  assert.ok(body && typeof body === 'object');
+  assert.ok(typeof body.error === 'string' || typeof body.message === 'string');
+  assert.ok((body.error || body.message).length > 0);
+}
+```
+
+---
+
+## 4. Playwright `playwright.request.newContext()` (Worker-Scoped)
+
+Run with: `npx playwright test tests/api --reporter=list` (machine-readable: see the reporter table in Section 1).
 
 ```ts
 import { test, expect, request as pwRequest, APIRequestContext } from '@playwright/test';
 
 const BASE_URL = process.env.API_BASE_URL || 'http://127.0.0.1:3000';
+const SENSITIVE_FIELD = /^(password|password_hash|passwd|secret|api_key|session|cookie)$/i;
+
+function assertNoSensitiveFields(value: unknown): void {
+  if (Array.isArray(value)) return value.forEach(assertNoSensitiveFields);
+  if (!value || typeof value !== 'object') return;
+  for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
+    expect(SENSITIVE_FIELD.test(key), `sensitive field leaked: ${key}`).toBe(false);
+    assertNoSensitiveFields(child);
+  }
+}
+
+async function expectJson(res: { status(): number; headers(): Record<string, string>; json(): Promise<any> }, status: number) {
+  expect(res.status()).toBe(status);
+  expect(res.headers()['content-type'] || '').toContain('application/json');
+  const body = await res.json();
+  assertNoSensitiveFields(body);
+  return body;
+}
+
+function assertErrorShape(body: any) {
+  expect(body && typeof body === 'object').toBe(true);
+  expect(typeof body.error === 'string' || typeof body.message === 'string').toBe(true);
+}
 
 test.describe('Notes API', () => {
   let api: APIRequestContext;
@@ -45,21 +130,22 @@ test.describe('Notes API', () => {
   const suffix = Date.now();
 
   test.beforeAll(async () => {
-    api = await pwRequest.newContext({ baseURL: BASE_URL });
+    api = await pwRequest.newContext({ baseURL: BASE_URL, timeout: 5000 });
     const userA = { email: `a_${suffix}@example.com`, password: 'StrongPassword123!' };
     const userB = { email: `b_${suffix}@example.com`, password: 'StrongPassword123!' };
 
-    await api.post('/api/auth/register', { data: userA });
-    tokenA = (await (await api.post('/api/auth/login', { data: userA })).json()).token;
-    await api.post('/api/auth/register', { data: userB });
-    tokenB = (await (await api.post('/api/auth/login', { data: userB })).json()).token;
+    expect((await api.post('/api/auth/register', { data: userA })).status()).toBe(201);
+    tokenA = (await expectJson(await api.post('/api/auth/login', { data: userA }), 200)).token;
+    expect((await api.post('/api/auth/register', { data: userB })).status()).toBe(201);
+    tokenB = (await expectJson(await api.post('/api/auth/login', { data: userB }), 200)).token;
 
     const created = await api.post('/api/notes', {
       headers: { Authorization: `Bearer ${tokenA}` },
       data: { title: `Seed ${suffix}` },
     });
-    expect(created.status()).toBe(201);
-    noteId = (await created.json()).id;
+    const note = await expectJson(created, 201);
+    expect(typeof note.id).toBe('string');
+    noteId = note.id;
   });
 
   test('T-001 EP-004 POST /api/notes -> 400 malformed JSON & wrong Content-Type', async () => {
@@ -68,6 +154,8 @@ test.describe('Notes API', () => {
       data: '{invalid-json',
     });
     expect([400, 422]).toContain(badJson.status());
+    expect(badJson.headers()['content-type'] || '').toContain('application/json');
+    assertErrorShape(await badJson.json());
 
     const wrongCt = await api.post('/api/notes', {
       headers: { Authorization: `Bearer ${tokenA}`, 'Content-Type': 'text/plain' },
@@ -81,11 +169,13 @@ test.describe('Notes API', () => {
       headers: { Authorization: 'Bearer expired.invalid.jwt' },
     });
     expect(unauth.status()).toBe(401);
+    assertErrorShape(await unauth.json());
 
     const idor = await api.delete(`/api/notes/${noteId}`, {
       headers: { Authorization: `Bearer ${tokenB}` },
     });
     expect(idor.status()).toBe(403);
+    assertErrorShape(await idor.json());
   });
 
   test('T-003 EP-002 PUT /api/auth/login -> 405 Method Not Allowed (when applicable)', async () => {
@@ -98,6 +188,7 @@ test.describe('Notes API', () => {
       data: { email: `a_${suffix}@example.com`, password: 'StrongPassword123!' },
     });
     expect(res.status()).toBe(409);
+    assertErrorShape(await res.json());
   });
 
 const HAS_RATE_LIMIT = process.env.BLUAPI_HAS_RATE_LIMIT === '1';
@@ -118,19 +209,29 @@ const HAS_500_PATH = process.env.BLUAPI_HAS_500_PATH === '1';
   });
 
   test.afterAll(async () => {
-    if (noteId && tokenA) {
-      await api.delete(`/api/notes/${noteId}`, {
-        headers: { Authorization: `Bearer ${tokenA}` },
-      });
+    try {
+      if (noteId && tokenA) {
+        const del = await api.delete(`/api/notes/${noteId}`, {
+          headers: { Authorization: `Bearer ${tokenA}` },
+        });
+        expect(del.status()).toBe(204);
+        expect(await del.text()).toBe('');
+        // Verify cleanup by re-deleting: must now be 404.
+        const verify = await api.delete(`/api/notes/${noteId}`, {
+          headers: { Authorization: `Bearer ${tokenA}` },
+        });
+        expect(verify.status()).toBe(404);
+      }
+    } finally {
+      await api.dispose();
     }
-    await api.dispose();
   });
 });
 ```
 
 ---
 
-## 4. Node Built-In Runner (`node --test`), Vitest & Jest + `supertest`
+## 5. Node Built-In Runner (`node --test`), Vitest & Jest + `supertest`
 
 - **Node Built-In (`node --test` — Minimal Fragment):** Zero external test dependencies; see `tests/fixtures/express-sample/tests/api/notes.api.test.mjs` for a complete 24-case suite:
 

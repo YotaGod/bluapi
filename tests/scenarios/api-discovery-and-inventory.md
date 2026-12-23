@@ -1,11 +1,12 @@
 # Scenario: End-to-End API Discovery, UI Cross-Check, Negative/Auth Testing & Honest Reporting
 
 ## Objective
-Verify that `bluapi` (`skills/bluapi/SKILL.md` v3.3.5) executes cleanly across its explicit modes (`discovery-only`, `crosscheck-only`, `generate-only`, `full-run`) on `tests/fixtures/express-sample` and produces order-independent repeatable API tests plus honest `PASS` / `FAIL` / `partial` / `BLOCKED` reports.
+Verify that `bluapi` (`skills/bluapi/SKILL.md` v3.4.0) executes cleanly across its explicit modes (`discovery-only`, `crosscheck-only`, `generate-only`, `full-run`) on `tests/fixtures/express-sample` and produces order-independent repeatable API tests plus honest `PASS` / `FAIL` / `partial` / `BLOCKED` reports.
 
 ## Reproducible Local Run
 
 ```bash
+node --test tests/test-helpers.mjs
 cd tests/fixtures/express-sample
 npm ci --no-audit --no-fund
 node --test test-redaction.mjs
@@ -20,16 +21,21 @@ node run-demo.mjs --simulate-all-skip
 node run-demo.mjs --simulate-missing-ui
 node run-demo.mjs --simulate-todo-ui
 node run-demo.mjs --simulate-skip-ui
+node run-demo.mjs --simulate-xfail-todo
 node run-demo.mjs --simulate-runner-failure
 node run-demo.mjs --simulate-empty-reporter
 node run-demo.mjs --simulate-invalid-reporter
 node run-demo.mjs --simulate-invalid-entry
 node run-demo.mjs --simulate-nonzero-exit
 node run-demo.mjs --simulate-duplicate
+node run-demo.mjs --simulate-duplicate-cross-file
 node run-demo.mjs --simulate-suite
 node run-demo.mjs --simulate-suite-wrapper
 node run-demo.mjs --simulate-all-skip-unmapped
 node run-demo.mjs --simulate-unmapped-fail
+node run-demo.mjs --simulate-cleanup-failure
+node run-demo.mjs --simulate-flaky-retry
+node run-demo.mjs --simulate-prod-target
 node run-demo.mjs --simulate-html-injection
 node run-demo.mjs --simulate-redaction-injection
 node run-demo.mjs --simulate-blocked

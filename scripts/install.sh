@@ -131,6 +131,12 @@ FILES=(
   "references/api-inventory-template.md"
   "references/api-test-patterns.md"
   "references/report-template.md"
+  "scripts/README.md"
+  "scripts/redact.mjs"
+  "scripts/runner-results.mjs"
+  "scripts/aggregate-report.mjs"
+  "scripts/validate-artifacts.mjs"
+  "scripts/safety-preflight.mjs"
 )
 
 get_targets() {

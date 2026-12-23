@@ -15,12 +15,13 @@ blu-result/bluapi/reports/run test (X).md
    - **UI Mismatch Verification:** `(UI-xxx mapped tests with PASS / total UI-xxx mismatches)`.
    - **Required Tests Executed / Passed:** mapped required `T-xxx` tests executed/passed out of total required IDs.
    - **Passed / Failed:** mapped required tests only; unmapped tests are reported separately under `Unmapped Tests Passed` / `Unmapped Tests Failed` / `Unmapped Tests Skipped`. `Total Test Cases Executed` includes both mapped and unmapped `PASS`/`FAIL`.
-3. **Overall Status Aggregation:**
-   - `0` required in-scope executed tests (even when unmapped tests pass or `SKIP`/`TODO > 0`) or server/runner/reporter failure -> `BLOCKED` (report verified executed/passed/failed counts as `0`, record invalidated runner counts under `Observed (not accepted)`, and set `Stage` to the actual blocker: `All Tests Skipped`, `No Required Tests Executed`, `No Tests Collected`, `Server Startup`, `Health-Check Timeout`, `Port In Use`, `Runner Missing`, or `Runner Failure`)
-   - Any executed mapped or unmapped test failed -> `FAIL`
-   - `0` failures, but >= 1 `SKIP`/`TODO`, missing required `EP-xxx`/`UI-xxx` test ID, unmapped test, or `partial`/`unverified`/`BLOCKED` endpoint -> `partial`
-   - All endpoints `PASS`, all `UI-xxx` mapped tests `PASS`, `0` failed, `0` skipped/todo, `0` unmapped -> `PASS`
-   - Distinguish `SKIP (explicit skip; not executed)`, `SKIP (TODO; not executed)`, and `unverified (missing from runner output)` in details/matrix cells.
+   - **Flaky Tests (retried):** mapped or unmapped tests whose transport/timeout retry succeeded; any flaky retry prevents `PASS` (at best `partial`). Assertion failures are never retried.
+   - **Cleanup Verification:** `PASS` (cleanup executed and verified), `FAIL` (cleanup failed; list uncleaned records), or `Not executed` (no tests executed / blocked before tests). Cleanup failure prevents `PASS`.
+3. **Overall Status Aggregation & Precedence:** `BLOCKED` (target safety preflight, server/runner/reporter failure, or `0` required in-scope executed tests — even when unmapped tests pass or `SKIP`/`TODO > 0`) > `FAIL` (any executed mapped or unmapped test failure) > `partial` (skipped/todo/xfail/xpass/incomplete, missing required `EP-xxx`/`UI-xxx` test ID, unmapped test, `partial`/`unverified`/`BLOCKED` endpoint, flaky retry, or cleanup failure) > `PASS`.
+   - On `BLOCKED`, report verified executed/passed/failed counts as `0`, record invalidated runner counts (including observed failures) under `Observed (not accepted)`, and set `Stage` to the actual blocker: `Target Safety Preflight`, `All Tests Skipped`, `No Required Tests Executed`, `No Tests Collected`, `Server Startup`, `Health-Check Timeout`, `Port In Use`, `Runner Missing`, `Runner Failure`, or `Data Cleanup`. When a test failure coincides with a runner crash/server failure, `BLOCKED` takes precedence over `FAIL`.
+   - Cleanup failure alone -> `partial`; cleanup failure plus a failed test -> `FAIL`; cleanup failure with runner/server crash -> `BLOCKED`, always listing uncleaned records.
+   - `PASS` ONLY if all endpoints `PASS`, all `UI-xxx` mapped tests `PASS`, `0` failed, `0` skipped/todo/xfail/xpass/incomplete, `0` unmapped, `0` flaky, cleanup verified, and `Fully Verified == total endpoints`.
+   - Distinguish `SKIP (explicit skip; not executed)`, `SKIP (TODO; not executed)`, `SKIP (xfail)` / `SKIP (xpass)` / `SKIP (incomplete)`, and `unverified (missing from runner output)` in details/matrix cells. Xfail/xpass/todo/incomplete are NEVER `PASS`.
 4. **GraphQL Error Code Mapping (on HTTP `200`):**
    - `UNAUTHENTICATED` -> `401`
    - `FORBIDDEN` -> `403`
@@ -29,7 +30,9 @@ blu-result/bluapi/reports/run test (X).md
    - `CONFLICT` -> `409`
    - `TOO_MANY_REQUESTS` -> `429`
    - `INTERNAL_SERVER_ERROR` -> `500`
-5. **Redaction & Safe Rendering Rule:** Replace secrets with `***REDACTED***` in all dynamic fields (`Expected`, `Actual`, `message`, `blockerError`, unmapped test names, `Raw Runner Output (Redacted)`), including escaped JSON arrays/objects/null, quoted `Bearer`/`Basic` values, and single-quoted/dotted/spaced sensitive keys. Render dynamic values inside length-safe fenced code blocks or escape `<`, `>`, `&`, backticks, newlines, `#`, and `|` in inline text to prevent Markdown/HTML injection. Ignore suite/`describe` container events when counting tests.
+5. **Regression Delta:** Compare with the previous report (`run test (N).md`) and record new failures, fixed failures, new/removed endpoints and tests, and new unmapped tests. On the first run, use `none (first report)` as the baseline.
+6. **OpenAPI & GraphQL Reporting:** When an OpenAPI/Swagger spec exists, include its spec-vs-source verification result and contract diff (matching, spec-only, source-only, mismatch). For GraphQL, include per-operation inventory (`Query`/`Mutation`), per-field auth/ownership, `errors[].extensions.code` expectations, and introspection/SDL rules.
+7. **Redaction & Safe Rendering Rule:** Replace secrets with `***REDACTED***` in all dynamic fields (`Expected`, `Actual`, `message`, `blockerError`, unmapped test names, `Raw Runner Output (Redacted)`), including escaped JSON arrays/objects/null, quoted `Bearer`/`Basic` values, single-quoted/dotted/spaced sensitive keys, `refresh_token`, `id_token`, `client_secret`, and `set-cookie`. Use the installed `scripts/redact.mjs` helper as the single source of truth. Render dynamic values inside length-safe fenced code blocks or escape `<`, `>`, `&`, backticks, newlines, `#`, and `|` in inline text to prevent Markdown/HTML injection. Ignore suite/`describe` container events when counting tests. Validate the final artifacts with `scripts/validate-artifacts.mjs`.
 
 ---
 
@@ -50,6 +53,14 @@ blu-result/bluapi/reports/run test (X).md
 - **Command Executed:** `<exact command run | Not executed>`
 - **Overall Status:** <PASS | FAIL | partial | BLOCKED>
 
+## Target Safety Preflight
+- **Base URL:** <http://127.0.0.1:PORT | https://...>
+- **Host:** <parsed hostname>
+- **Classification:** <loopback/private (allowed by default) | public/non-local>
+- **Production Indicators:** <None | NODE_ENV=production; .env.production; DATABASE_URL points to non-local host ...>
+- **Result:** <ALLOWED | BLOCKED>
+- **Reasons:** <None | rejection reasons>
+
 ## Endpoint & UI Cross-Check Summary
 - **Total Endpoints in Scope:** <count>
 - **Endpoints Tested:** <count> (<percentage>%)
@@ -65,6 +76,7 @@ blu-result/bluapi/reports/run test (X).md
 - **Unmapped Tests Passed:** <count>
 - **Unmapped Tests Failed:** <count>
 - **Unmapped Tests Skipped:** <count>
+- **Flaky Tests (retried):** <count>
 - **Observed (not accepted):** <None | invalidated counts + blocker reason>
 
 ## Per-Endpoint Results Matrix
@@ -82,14 +94,33 @@ blu-result/bluapi/reports/run test (X).md
 
 ## Failure & Error Details
 
-- None (or list each failing case with `Endpoint`, `Expected`, `Actual`, `Source Reference`, and redacted error output).
+- None (or list each failing case with `Endpoint`, `Expected`, `Actual`, `Source Reference`, and redacted error output). Include missing/non-executed required tests with `SKIP (explicit skip; not executed; prevents PASS)`, `SKIP (TODO; not executed; prevents PASS)`, `SKIP (xfail; ...)`, `SKIP (xpass; ...)`, `SKIP (incomplete; ...)`, or `unverified (missing from runner output; prevents PASS)`.
+
+## Flaky Tests
+
+- None (or list each retried test with its status, retry details, and why the retry never converts a `FAIL` to `PASS` silently).
+
+## Regression Delta
+- **Baseline:** <run #N | none (first report)>
+- **New Failures:** <list | None>
+- **Fixed Failures:** <list | None>
+- **New Endpoints:** <list | None>
+- **Removed Endpoints:** <list | None>
+- **New Tests:** <list | None>
+- **Removed Tests:** <list | None>
+- **New Unmapped Tests:** <list | None>
+
+## OpenAPI / GraphQL Contract Verification (when applicable)
+- **OpenAPI / Swagger Diff:** <Not present | spec path + match/mismatch summary>
+- **GraphQL Operations:** <Not present | per-operation auth/ownership/extensions.code/introspection-SDL summary>
 
 ## Data Cleanup Status
+- **Cleanup Verification:** <PASS | FAIL | Not executed>
 - **Cleaned Records:** <summary or "Not executed">
 - **Uncleaned Records (if any):** <list or "None">
 
 ## Server / Environment Blockers (When Status is BLOCKED)
-- **Stage:** <None | Server Startup | Health-Check Timeout | Port In Use | Runner Missing | Runner Failure | No Tests Collected | All Tests Skipped | No Required Tests Executed>
+- **Stage:** <None | Target Safety Preflight | Server Startup | Health-Check Timeout | Port In Use | Runner Missing | Runner Failure | No Tests Collected | All Tests Skipped | No Required Tests Executed | Data Cleanup>
 - **Error Observed:** <None or exact redacted stderr / server log>
 
 ## Raw Runner Output (Redacted)

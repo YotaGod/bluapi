@@ -53,7 +53,13 @@ $Files = @(
     "references/frontend-crosscheck.md",
     "references/api-inventory-template.md",
     "references/api-test-patterns.md",
-    "references/report-template.md"
+    "references/report-template.md",
+    "scripts/README.md",
+    "scripts/redact.mjs",
+    "scripts/runner-results.mjs",
+    "scripts/aggregate-report.mjs",
+    "scripts/validate-artifacts.mjs",
+    "scripts/safety-preflight.mjs"
 )
 
 $ScriptDir = if ($PSScriptRoot) { $PSScriptRoot } else { (Get-Location).Path }

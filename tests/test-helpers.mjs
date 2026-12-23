@@ -1,0 +1,353 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { redactSecrets, isSensitiveKeyName } from '../skills/bluapi/scripts/redact.mjs';
+import {
+  normalizeRunnerResults,
+  indexRunnerResults,
+  extractTestId,
+} from '../skills/bluapi/scripts/runner-results.mjs';
+import { aggregateReport } from '../skills/bluapi/scripts/aggregate-report.mjs';
+import { validateArtifacts } from '../skills/bluapi/scripts/validate-artifacts.mjs';
+import { checkTargetSafety } from '../skills/bluapi/scripts/safety-preflight.mjs';
+
+test('redactSecrets covers auth schemes, headers, JSON variants, URLs, and standalone token formats', () => {
+  const pem = '-----BEGIN PRIVATE KEY-----\nMIIBVQIBADANBgkqhkiG9w0BAQEFAASC\n-----END PRIVATE KEY-----';
+  const jwt = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c';
+  const input = [
+    'Authorization: Bearer bearer_secret_value',
+    'Proxy-Authorization: Basic dXNlcjpwYXNz',
+    'set-cookie: sid=cookie_secret_value; HttpOnly',
+    `refresh_token=refresh_secret_value&id_token=id_secret_value&client_secret=client_secret_value`,
+    `{"refresh_token":"json_refresh_secret","id_token":"json_id_secret","client_secret":"json_client_secret","safe":"ok"}`,
+    `{"auth.token":"dotted_secret","api key":"spaced_secret"}`,
+    `{'refresh_token': 'single_quoted_secret'}`,
+    String.raw`{\"client_secret\":\"escaped_json_secret\"}`,
+    'postgres://dbuser:dbpass@db.internal:5432/app',
+    `token=${jwt}`,
+    'aws=AKIAIOSFODNN7EXAMPLE',
+    'openai=sk-abcdefghijklmnop1234567890',
+    'github=ghp_abcdefghijklmnopqrstuvwxyz0123456789',
+    pem,
+  ].join('\n');
+
+  const redacted = redactSecrets(input);
+  for (const secret of [
+    'bearer_secret_value', 'dXNlcjpwYXNz', 'cookie_secret_value', 'refresh_secret_value',
+    'id_secret_value', 'client_secret_value', 'json_refresh_secret', 'json_id_secret',
+    'json_client_secret', 'dotted_secret', 'spaced_secret', 'single_quoted_secret',
+    'escaped_json_secret', 'dbpass', jwt, 'AKIAIOSFODNN7EXAMPLE',
+    'sk-abcdefghijklmnop1234567890', 'ghp_abcdefghijklmnopqrstuvwxyz0123456789',
+    'MIIBVQIBADANBgkqhkiG9w0BAQEFAASC',
+  ]) {
+    assert.equal(redacted.includes(secret), false, `secret leaked: ${secret}`);
+  }
+  assert.ok(redacted.includes('"safe":"ok"'), 'non-sensitive JSON fields must be preserved');
+  assert.ok(redacted.includes('postgres://***REDACTED***@db.internal:5432/app'));
+  assert.equal(isSensitiveKeyName('refresh_token'), true);
+  assert.equal(isSensitiveKeyName('auth.token'), true);
+  assert.equal(isSensitiveKeyName('api key'), true);
+  assert.equal(isSensitiveKeyName('set-cookie'), true);
+  assert.equal(isSensitiveKeyName('author'), false);
+});
+
+test('normalizeRunnerResults adapts Playwright JSON statuses (skip/fixme/flaky/failed)', () => {
+  const payload = {
+    suites: [
+      {
+        title: 'api.spec.ts',
+        specs: [
+          { title: 'T-101 passes', file: 'api.spec.ts', tests: [{ status: 'expected', results: [{ status: 'passed' }] }] },
+          { title: 'T-102 skipped', file: 'api.spec.ts', tests: [{ status: 'skipped', annotations: [{ type: 'skip' }], results: [] }] },
+          { title: 'T-103 fixme', file: 'api.spec.ts', tests: [{ status: 'skipped', annotations: [{ type: 'fixme' }], results: [] }] },
+          { title: 'T-104 fails', file: 'api.spec.ts', tests: [{ status: 'unexpected', results: [{ status: 'failed', error: { message: 'boom' } }] }] },
+        ],
+      },
+    ],
+  };
+  const results = normalizeRunnerResults(payload, { framework: 'playwright' });
+  const byId = Object.fromEntries(results.map((r) => [r.id, r]));
+  assert.equal(byId['T-101'].status, 'PASS');
+  assert.equal(byId['T-102'].status, 'SKIP');
+  assert.equal(byId['T-102'].skip, true);
+  assert.equal(byId['T-103'].status, 'TODO');
+  assert.equal(byId['T-103'].todo, true);
+  assert.equal(byId['T-104'].status, 'FAIL');
+  assert.match(byId['T-104'].message, /boom/);
+  assert.equal(results.some((r) => r.kind === 'suite'), false);
+});
+
+test('normalizeRunnerResults adapts Jest/Vitest JSON (todo/skip/pass/fail)', () => {
+  const payload = {
+    testResults: [
+      {
+        name: 'tests/notes.test.ts',
+        assertionResults: [
+          { title: 'T-111 passes', status: 'passed' },
+          { title: 'T-112 todo', status: 'todo' },
+          { title: 'T-113 pending', status: 'pending' },
+          { title: 'T-114 fails', status: 'failed', failureMessages: ['expected 200'] },
+        ],
+      },
+    ],
+  };
+  const results = normalizeRunnerResults(payload, { framework: 'vitest' });
+  const byId = Object.fromEntries(results.map((r) => [r.id, r]));
+  assert.equal(byId['T-111'].status, 'PASS');
+  assert.equal(byId['T-112'].status, 'TODO');
+  assert.equal(byId['T-113'].status, 'SKIP');
+  assert.equal(byId['T-114'].status, 'FAIL');
+});
+
+test('normalizeRunnerResults filters Node suite events and indexRunnerResults separates unmapped and rejects duplicate T-xxx', () => {
+  const payload = {
+    results: [
+      { name: 'T-121 passes', kind: 'suite', status: 'PASS' },
+      { name: 'T-121 passes', kind: 'test', status: 'PASS' },
+      { name: 'unmapped_probe', kind: 'test', status: 'PASS' },
+    ],
+  };
+  const normalized = normalizeRunnerResults(payload, { framework: 'node' });
+  assert.equal(normalized.length, 2);
+  const indexed = indexRunnerResults(normalized, { requiredTestIds: ['T-121'] });
+  assert.deepEqual(indexed.mapped.map((r) => r.id), ['T-121']);
+  assert.deepEqual(indexed.unmapped.map((r) => r.name), ['unmapped_probe']);
+
+  const duplicate = normalizeRunnerResults({
+    results: [
+      { name: 'T-122 first', kind: 'test', status: 'PASS' },
+      { name: 'T-122 duplicate', kind: 'test', status: 'PASS' },
+    ],
+  }, { framework: 'node' });
+  assert.throws(
+    () => indexRunnerResults(duplicate, { requiredTestIds: ['T-122'] }),
+    (err) => err.code === 'DUPLICATE_TEST_ID' && /T-122/.test(err.message)
+  );
+});
+
+test('normalizeRunnerResults adapts pytest and PHPUnit JUnit XML (skip/xfail/xpass/incomplete/failure)', () => {
+  const xml = `<testsuites>
+    <testsuite name="api">
+      <testcase classname="tests.api" name="test_T_131_pass"/>
+      <testcase classname="tests.api" name="test_T_132_skip"><skipped message="skipped"/></testcase>
+      <testcase classname="tests.api" name="test_T_133_xfail"><skipped type="pytest.xfail" message="expected failure"/></testcase>
+      <testcase classname="tests.api" name="test_T_134_xpass"><skipped type="pytest.xpass" message="unexpected pass"/></testcase>
+      <testcase classname="tests.api" name="test_T_135_incomplete"><skipped type="incomplete" message="incomplete"/></testcase>
+      <testcase classname="tests.api" name="test_T_136_fail"><failure message="assert 200 == 500"/></testcase>
+    </testsuite>
+  </testsuites>`;
+  const results = normalizeRunnerResults(xml, { framework: 'pytest' });
+  const byId = Object.fromEntries(results.map((r) => [r.id, r]));
+  assert.equal(byId['T-131'].status, 'PASS');
+  assert.equal(byId['T-132'].status, 'SKIP');
+  assert.equal(byId['T-133'].status, 'SKIP');
+  assert.equal(byId['T-133'].xfail, true);
+  assert.equal(byId['T-134'].status, 'SKIP');
+  assert.equal(byId['T-134'].xpass, true);
+  assert.equal(byId['T-135'].status, 'TODO');
+  assert.equal(byId['T-135'].incomplete, true);
+  assert.equal(byId['T-136'].status, 'FAIL');
+  for (const id of ['T-132', 'T-133', 'T-134', 'T-135']) {
+    assert.notEqual(byId[id].status, 'PASS', `${id} must never be PASS`);
+  }
+});
+
+test('normalizeRunnerResults adapts go test -json and maps t.Skip to SKIP while dropping parent containers', () => {
+  const lines = [
+    { Action: 'run', Package: 'example/api', Test: 'TestNotes' },
+    { Action: 'run', Package: 'example/api', Test: 'TestNotes/T-141_list' },
+    { Action: 'pass', Package: 'example/api', Test: 'TestNotes/T-141_list' },
+    { Action: 'run', Package: 'example/api', Test: 'TestNotes/T-142_skip' },
+    { Action: 'skip', Package: 'example/api', Test: 'TestNotes/T-142_skip' },
+    { Action: 'pass', Package: 'example/api', Test: 'TestNotes' },
+  ].map((e) => JSON.stringify(e)).join('\n');
+  const results = normalizeRunnerResults(lines, { framework: 'go' });
+  const byId = Object.fromEntries(results.map((r) => [r.id, r]));
+  assert.equal(results.length, 2);
+  assert.equal(byId['T-141'].status, 'PASS');
+  assert.equal(byId['T-142'].status, 'SKIP');
+  assert.equal(byId['T-142'].skip, true);
+});
+
+test('aggregateReport enforces xfail/todo non-PASS, flaky/cleanup non-PASS, and failure/runner precedence', () => {
+  const endpoints = [{ id: 'EP-001', testIds: ['T-001', 'T-002'] }];
+  const xfail = aggregateReport({
+    requiredTestIds: ['T-001', 'T-002', 'T-003'],
+    mappedResults: [
+      { id: 'T-001', status: 'TODO', todo: true, flags: { todo: true } },
+      { id: 'T-002', status: 'SKIP', xfail: true, flags: { xfail: true } },
+      { id: 'T-003', status: 'PASS', flags: {} },
+    ],
+    endpoints: [{ id: 'EP-001', testIds: ['T-001', 'T-002', 'T-003'] }],
+  });
+  assert.equal(xfail.overallStatus, 'partial');
+  assert.notEqual(xfail.overallStatus, 'PASS');
+  assert.equal(xfail.requiredSkipped, 2);
+  assert.equal(xfail.todoTestIds.has('T-001'), true);
+  assert.equal(xfail.xfailTestIds.has('T-002'), true);
+
+  const flaky = aggregateReport({
+    requiredTestIds: ['T-001'],
+    mappedResults: [{ id: 'T-001', status: 'PASS', flaky: true, flags: { flaky: true } }],
+    endpoints: [{ id: 'EP-001', testIds: ['T-001'] }],
+  });
+  assert.equal(flaky.overallStatus, 'partial');
+  assert.equal(flaky.flakyCount, 1);
+  assert.equal(flaky.flakyTestIds.has('T-001'), true);
+
+  const cleanup = aggregateReport({
+    requiredTestIds: ['T-001'],
+    mappedResults: [{ id: 'T-001', status: 'PASS', flags: {} }],
+    endpoints: [{ id: 'EP-001', testIds: ['T-001'] }],
+    cleanupFailed: true,
+  });
+  assert.equal(cleanup.overallStatus, 'partial');
+  assert.equal(cleanup.cleanupFailed, true);
+
+  const precedence = aggregateReport({
+    requiredTestIds: ['T-001'],
+    mappedResults: [{ id: 'T-001', status: 'FAIL', flags: {} }],
+    endpoints: [{ id: 'EP-001', testIds: ['T-001'] }],
+    runnerFailed: true,
+    blockerStage: 'Runner Failure',
+    cleanupFailed: true,
+  });
+  assert.equal(precedence.overallStatus, 'BLOCKED');
+  assert.equal(precedence.requiredFailed, 0);
+  assert.equal(precedence.requiredPassed, 0);
+  assert.match(precedence.observedNote, /invalidated: runner failure/);
+
+  const allSkipped = aggregateReport({
+    requiredTestIds: ['T-001'],
+    mappedResults: [{ id: 'T-001', status: 'SKIP', skip: true, flags: { skip: true } }],
+    endpoints,
+  });
+  assert.equal(allSkipped.overallStatus, 'BLOCKED');
+  assert.equal(allSkipped.stage, 'All Tests Skipped');
+});
+
+test('validateArtifacts accepts consistent artifacts and reports inventory/report mismatches clearly', () => {
+  const inventory = `# API Inventory
+## Summary
+- **Non-PASS Endpoints:** 0
+## Endpoint Index
+| ID | Method | Full Path | Auth | Ownership / Role | Status Codes | Test IDs | Test Status | Source |
+|---|---|---|---|---|---|---|---|---|
+| \`EP-001\` | \`GET\` | \`/x\` | Public | None | \`200\` | \`T-001\` | \`PASS\` | \`src/a.js:1\` |
+## OpenAPI / Swagger Contract Diff
+- Not present
+`;
+  const report = `# Report
+## Metadata
+- **Overall Status:** PASS
+## Target Safety Preflight
+- **Result:** ALLOWED
+## Endpoint & UI Cross-Check Summary
+- **Total Endpoints in Scope:** 1
+- **Endpoints Tested:** 1 (100%)
+- **Fully Verified Endpoints (Contract Coverage):** 1 (100%)
+- **UI Mismatch Verification:** 0/0 (0%)
+- **Total Test Cases Executed:** 1
+- **Required Tests Executed:** 1/1
+- **Required Tests Passed:** 1/1
+- **Passed:** 1
+- **Failed:** 0
+- **Skipped (SKIP/TODO):** 0
+- **Unmapped Tests Passed:** 0
+- **Unmapped Tests Failed:** 0
+- **Unmapped Tests Skipped:** 0
+- **Flaky Tests (retried):** 0
+- **Cleanup Verification:** PASS
+## Per-Endpoint Results Matrix
+| ID | Method | Path | Auth | Happy | 400/422 | 401 | 403 | 404 | Other | Status | Notes |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| \`EP-001\` | \`GET\` | \`/x\` | Public | PASS | N/A | N/A | N/A | N/A | — | \`PASS\` | \`T-001\` |
+## UI Blind-Spot Mismatch Results (\`UI-xxx -> T-xxx\`)
+## Failure & Error Details
+## Flaky Tests
+## Regression Delta
+## Data Cleanup Status
+## Server / Environment Blockers
+## Raw Runner Output (Redacted)
+`;
+  assert.deepEqual(validateArtifacts({
+    inventoryText: inventory,
+    reportText: report,
+    expected: { totalEndpoints: 1, totalRequired: 1, totalUiMismatches: 0 },
+  }), []);
+
+  const mismatchedInventory = inventory.replace('| `PASS` |', '| `FAIL` |');
+  const errors = validateArtifacts({ inventoryText: mismatchedInventory, reportText: report });
+  assert.ok(errors.some((e) => /status mismatch/.test(e)));
+  assert.ok(errors.some((e) => /Non-PASS Endpoints/.test(e)));
+
+  const missingSection = validateArtifacts({ inventoryText: inventory, reportText: report.replace('## Regression Delta\n', '') });
+  assert.ok(missingSection.some((e) => /Regression Delta/.test(e)));
+
+  const blockedPreflight = validateArtifacts({
+    inventoryText: inventory,
+    reportText: report.replace('- **Result:** ALLOWED', '- **Result:** BLOCKED public target'),
+  });
+  assert.ok(blockedPreflight.some((e) => /Preflight is BLOCKED/.test(e)));
+});
+
+test('checkTargetSafety defaults to loopback/private and rejects public/production targets without opt-in', () => {
+  const cleanDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bluapi-safety-'));
+  try {
+    for (const baseUrl of ['http://127.0.0.1:3000', 'http://localhost:8080', 'http://10.1.2.3', 'http://192.168.1.20', 'http://172.16.0.5']) {
+      const res = checkTargetSafety({ baseUrl, env: {}, cwd: cleanDir });
+      assert.equal(res.allowed, true, `${baseUrl} should be allowed: ${res.reasons.join('; ')}`);
+    }
+
+    const publicTarget = checkTargetSafety({ baseUrl: 'https://api.example.com', env: {}, cwd: cleanDir });
+    assert.equal(publicTarget.allowed, false);
+    assert.match(publicTarget.reasons.join(' '), /requires explicit user opt-in/);
+
+    const remoteOptIn = checkTargetSafety({ baseUrl: 'https://api.example.com', env: {}, cwd: cleanDir, allowRemote: true });
+    assert.equal(remoteOptIn.allowed, true);
+
+    const prodEnv = checkTargetSafety({
+      baseUrl: 'http://127.0.0.1:3000',
+      env: { NODE_ENV: 'production' },
+      cwd: cleanDir,
+    });
+    assert.equal(prodEnv.allowed, false);
+    assert.ok(prodEnv.productionIndicators.some((i) => i.startsWith('NODE_ENV=')));
+
+    const prodOptIn = checkTargetSafety({
+      baseUrl: 'http://127.0.0.1:3000',
+      env: { NODE_ENV: 'production' },
+      cwd: cleanDir,
+      allowProduction: true,
+    });
+    assert.equal(prodOptIn.allowed, true);
+
+    const prodDb = checkTargetSafety({
+      baseUrl: 'http://127.0.0.1:3000',
+      env: { DATABASE_URL: 'postgres://user:pass@db.prod.example.com:5432/app' },
+      cwd: cleanDir,
+    });
+    assert.equal(prodDb.allowed, false);
+    assert.ok(prodDb.productionIndicators.some((i) => i.includes('DATABASE_URL')));
+
+    fs.writeFileSync(path.join(cleanDir, '.env.production'), 'NODE_ENV=production\n');
+    const prodFile = checkTargetSafety({ baseUrl: 'http://127.0.0.1:3000', env: {}, cwd: cleanDir });
+    assert.equal(prodFile.allowed, false);
+    assert.ok(prodFile.productionIndicators.some((i) => i.includes('.env.production')));
+
+    const invalid = checkTargetSafety({ baseUrl: 'not-a-url', env: {}, cwd: cleanDir });
+    assert.equal(invalid.allowed, false);
+    assert.match(invalid.reasons.join(' '), /invalid base URL/);
+  } finally {
+    fs.rmSync(cleanDir, { recursive: true, force: true });
+  }
+});
+
+test('extractTestId supports T-xxx, test_T_xxx, and path-prefixed Go subtest names', () => {
+  assert.equal(extractTestId('T-001 EP-001 happy'), 'T-001');
+  assert.equal(extractTestId('tests.api::test_T_002_skip'), 'T-002');
+  assert.equal(extractTestId('TestNotes/T-141_list'), 'T-141');
+  assert.equal(extractTestId('unmapped_probe'), null);
+});
