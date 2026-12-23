@@ -22,6 +22,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **CI & Documentation:**
   - Added CI scenarios for suite spoof/wrapper, explicit skip, all-skip + unmapped pass, duplicate `T-xxx`, unmapped FAIL details, HTML injection, and expanded redaction payloads; synchronized scenario, templates, validator, and changelog.
 
+### Fixed
+- **Cross-Platform CI (`scripts/install.sh`, `scripts/install.ps1`, `run-demo.mjs`):**
+  - Removed ShellCheck SC2016/SC2015 findings in `scripts/install.sh` by using escaped backticks in double-quoted strings and explicit fallback logic for script path resolution.
+  - Resolved PSScriptAnalyzer warnings in `scripts/install.ps1`: added `SupportsShouldProcess` to `Remove-BluapiBlock`, replaced the empty TLS catch with `Write-Verbose`, and renamed helper functions to singular nouns.
+  - Normalized fixture test-file line endings to LF in simulated copies so `--simulate-suite` works when the Windows checkout has CRLF line endings.
+
 ## [3.3.4] - 2026-12-22
 
 ### Changed

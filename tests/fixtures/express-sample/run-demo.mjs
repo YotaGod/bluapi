@@ -320,7 +320,7 @@ if (sim.blocked) {
     } else {
       tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bluapi-run-'));
       const jsonOutPath = path.join(tempDir, 'results.json');
-      const orig = fs.readFileSync(path.join(fixtureDir, testTarget), 'utf-8');
+      const orig = fs.readFileSync(path.join(fixtureDir, testTarget), 'utf-8').replace(/\r\n/g, '\n');
 
       if (sim.fail) {
         const broken = orig.replace('assert.equal(res.status, 403);', 'assert.equal(res.status, 200); // simulated failure');

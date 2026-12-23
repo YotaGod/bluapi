@@ -43,7 +43,9 @@ Repository:
 
 try {
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
-} catch {}
+} catch {
+    Write-Verbose "Unable to force TLS 1.2: $($_.Exception.Message)"
+}
 
 $Files = @(
     "SKILL.md",
@@ -93,6 +95,7 @@ function Write-PreservingEncoding {
 }
 
 function Remove-BluapiBlock {
+    [CmdletBinding(SupportsShouldProcess = $true)]
     param([string]$FilePath)
 
     if (-not (Test-Path $FilePath)) { return }
@@ -113,13 +116,17 @@ function Remove-BluapiBlock {
     }
 
     if ($HasCreatedMarker -and [string]::IsNullOrWhiteSpace($Updated)) {
-        Remove-Item -Path $AbsPath -Force
-        Write-Output "  [ok] removed installer-created $FilePath"
+        if ($PSCmdlet.ShouldProcess($FilePath, "Remove installer-created instruction file")) {
+            Remove-Item -Path $AbsPath -Force
+            Write-Output "  [ok] removed installer-created $FilePath"
+        }
         return
     }
 
-    Write-PreservingEncoding -FilePath $AbsPath -Content $Updated
-    Write-Output "  [ok] removed bluapi block from $FilePath"
+    if ($PSCmdlet.ShouldProcess($FilePath, "Remove bluapi block")) {
+        Write-PreservingEncoding -FilePath $AbsPath -Content $Updated
+        Write-Output "  [ok] removed bluapi block from $FilePath"
+    }
 }
 
 function Sync-BluapiInstructionFile {
@@ -163,7 +170,7 @@ function Sync-BluapiInstructionFile {
     Write-Output "  [ok] synced $FilePath"
 }
 
-function Get-InstalledAgentsMdPaths {
+function Get-InstalledAgentsMdPath {
     $Items = @()
     if (Test-Path ".codex\skills\bluapi\SKILL.md") { $Items += '`.codex/skills/bluapi/SKILL.md`' }
     if (Test-Path ".agent\skills\bluapi\SKILL.md") { $Items += '`.agent/skills/bluapi/SKILL.md`' }
@@ -172,7 +179,7 @@ function Get-InstalledAgentsMdPaths {
     return ($Items -join ", ")
 }
 
-function Get-InstalledClaudeMdPaths {
+function Get-InstalledClaudeMdPath {
     if (Test-Path ".claude\skills\bluapi\SKILL.md") {
         return '`.claude/skills/bluapi/SKILL.md`'
     }
@@ -187,7 +194,7 @@ function Test-BluapiOwnedDir {
     return ($Raw -match '(?m)^name:\s*bluapi\s*$')
 }
 
-function Test-DirHasEntries {
+function Test-DirHasEntry {
     param([string]$Dir)
     if (-not (Test-Path $Dir)) { return $false }
     return ((Get-ChildItem -Path $Dir -Force | Measure-Object).Count -gt 0)
@@ -203,7 +210,7 @@ if ($Uninstall) {
             Write-Output "  [skip] $TargetDir does not exist"
             continue
         }
-        if ((Test-DirHasEntries -Dir $TargetDir) -and (-not (Test-BluapiOwnedDir -Dir $TargetDir))) {
+        if ((Test-DirHasEntry -Dir $TargetDir) -and (-not (Test-BluapiOwnedDir -Dir $TargetDir))) {
             throw "Refusing to remove non-empty directory '$TargetDir' not owned by bluapi."
         }
         if ($DryRun) {
@@ -215,8 +222,8 @@ if ($Uninstall) {
     }
 
     if ($Scope -eq "project" -and (-not $Target)) {
-        $AgentsPaths = Get-InstalledAgentsMdPaths
-        $ClaudePaths = Get-InstalledClaudeMdPaths
+        $AgentsPaths = Get-InstalledAgentsMdPath
+        $ClaudePaths = Get-InstalledClaudeMdPath
         if ($AgentsPaths -or (Test-Path "AGENTS.md")) {
             Sync-BluapiInstructionFile -FilePath "AGENTS.md" -PathsText $AgentsPaths
         }
@@ -241,7 +248,7 @@ foreach ($TargetDir in $Targets) {
         continue
     }
 
-    if ((Test-DirHasEntries -Dir $TargetDir) -and (-not (Test-BluapiOwnedDir -Dir $TargetDir))) {
+    if ((Test-DirHasEntry -Dir $TargetDir) -and (-not (Test-BluapiOwnedDir -Dir $TargetDir))) {
         throw "Refusing to overwrite non-empty directory '$TargetDir' not owned by bluapi."
     }
 
@@ -313,8 +320,8 @@ foreach ($TargetDir in $Targets) {
 
 if ($Scope -eq "project" -and (-not $Target)) {
     Write-Output "Syncing project agent instruction files..."
-    $AgentsPaths = Get-InstalledAgentsMdPaths
-    $ClaudePaths = Get-InstalledClaudeMdPaths
+    $AgentsPaths = Get-InstalledAgentsMdPath
+    $ClaudePaths = Get-InstalledClaudeMdPath
     if ($AgentsPaths -or (Test-Path "AGENTS.md")) {
         Sync-BluapiInstructionFile -FilePath "AGENTS.md" -PathsText $AgentsPaths
     }

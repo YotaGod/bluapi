@@ -111,8 +111,13 @@ case "$AGENT" in
     ;;
 esac
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || pwd)"
-LOCAL_SKILL_DIR="$(cd "$SCRIPT_DIR/.." 2>/dev/null && pwd || pwd)/skills/bluapi"
+if ! SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd)"; then
+  SCRIPT_DIR="$(pwd)"
+fi
+if ! REPO_ROOT="$(cd "$SCRIPT_DIR/.." 2>/dev/null && pwd)"; then
+  REPO_ROOT="$SCRIPT_DIR"
+fi
+LOCAL_SKILL_DIR="$REPO_ROOT/skills/bluapi"
 
 USE_LOCAL=false
 if [[ "${BLUAPI_FORCE_REMOTE:-0}" != "1" && -f "$LOCAL_SKILL_DIR/SKILL.md" ]]; then
@@ -362,10 +367,10 @@ EOF
 
 collect_installed_agents_md_paths() {
   local items=()
-  [[ -f ".codex/skills/bluapi/SKILL.md" ]] && items+=('`.codex/skills/bluapi/SKILL.md`')
-  [[ -f ".agent/skills/bluapi/SKILL.md" ]] && items+=('`.agent/skills/bluapi/SKILL.md`')
-  [[ -f ".opencode/skills/bluapi/SKILL.md" ]] && items+=('`.opencode/skills/bluapi/SKILL.md`')
-  [[ -f ".agents/skills/bluapi/SKILL.md" ]] && items+=('`.agents/skills/bluapi/SKILL.md`')
+  [[ -f ".codex/skills/bluapi/SKILL.md" ]] && items+=("\`.codex/skills/bluapi/SKILL.md\`")
+  [[ -f ".agent/skills/bluapi/SKILL.md" ]] && items+=("\`.agent/skills/bluapi/SKILL.md\`")
+  [[ -f ".opencode/skills/bluapi/SKILL.md" ]] && items+=("\`.opencode/skills/bluapi/SKILL.md\`")
+  [[ -f ".agents/skills/bluapi/SKILL.md" ]] && items+=("\`.agents/skills/bluapi/SKILL.md\`")
 
   local out=""
   local item
@@ -381,7 +386,7 @@ collect_installed_agents_md_paths() {
 
 collect_installed_claude_md_paths() {
   if [[ -f ".claude/skills/bluapi/SKILL.md" ]]; then
-    echo '`.claude/skills/bluapi/SKILL.md`'
+    echo "\`.claude/skills/bluapi/SKILL.md\`"
   fi
 }
 
