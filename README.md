@@ -2,9 +2,23 @@
 
 **Evidence-Based API Discovery, UI Blind-Spot Cross-Check & Testing Skill** for AI coding agents.
 
+![bluapi overview — supported languages, 6-stage lifecycle, and vibe-coder tools](docs/assets/bluapi-overview.svg)
+
 `bluapi` operates on the **API / HTTP / GraphQL / tRPC / Server-Action / Edge-Function layer** across languages and vibe-coding tools to eliminate UI blind spots, automate negative and auth/ownership testing, and produce repeatable API test scripts plus honest execution reports.
 
 ---
+
+## Lifecycle at a Glance
+
+```mermaid
+flowchart LR
+  S1["1. Discovery<br/>Backend Routes + bluarc"] --> S2["2. Contract Verify<br/>file:line + Auth + Codes"]
+  S2 --> S3["3. UI Cross-Check<br/>Static Blind-Spot Diff"]
+  S3 --> S4["4. Test Gen<br/>tests/api T-xxx"]
+  S4 --> S5["5. Safety Preflight<br/>& Live Runner"]
+  S5 --> S6["6. Honest Report<br/>run test (X).md"]
+  S6 -.->|"api-inventory.md"| PAW["blupaw (UI E2E)"]
+```
 
 ## Execution Modes
 
@@ -138,7 +152,7 @@ C:\path\to\bluapi\scripts\install.ps1 -Scope project -Agent all -Uninstall
 
 ## Repository Layout
 
-- `docs/copy-paste-prompt.md` & `skills/bluapi/references/zero-cli-prompt.md`: Copy-paste prompts for web builders (**Lovable, Bolt.new, v0, Replit, ChatGPT, Claude Web**).
+- `docs/copy-paste-prompt.md` & `skills/bluapi/references/zero-cli-prompt.md`: Copy-paste prompts for web builders (**Lovable, Bolt.new, v0, Replit, ChatGPT, Claude Web**), plus overview SVG in `docs/assets/bluapi-overview.svg`.
 - `skills/bluapi/SKILL.md` & `skills/bluapi/references/`: Core 6-stage lifecycle, discovery rules, frontend cross-check, test patterns, and templates (with Target Safety Preflight, Regression Delta, tRPC/Supabase/BaaS, and OpenAPI/GraphQL support).
 - `skills/bluapi/scripts/`: Zero-dependency Node.js ESM helpers (`redact.mjs`, `node-json-reporter.mjs`, `runner-results.mjs`, `aggregate-report.mjs`, `render-report.mjs`, `validate-artifacts.mjs`, `safety-preflight.mjs`, `mcp_server.mjs`) plus Python 3 parity CLI (`bluapi_cli.py`).
 - `scripts/install.sh` & `scripts/install.ps1`: Cross-platform atomic installers with ownership guard and `--uninstall`.

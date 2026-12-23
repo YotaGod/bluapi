@@ -1,0 +1,123 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="640" viewBox="0 0 1200 640" role="img" aria-labelledby="title desc">
+  <title id="title">bluapi v3.7.0 — Multi-Language API Discovery, UI Cross-Check &amp; Testing Overview</title>
+  <desc id="desc">Visual overview of languages, frameworks, 6-stage verification pipeline, supported vibe-coder tools and IDEs, execution modes, and ecosystem handoff.</desc>
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0B1120"/>
+      <stop offset="100%" stop-color="#0F172A"/>
+    </linearGradient>
+    <linearGradient id="accentCyan" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#06B6D4"/>
+      <stop offset="100%" stop-color="#3B82F6"/>
+    </linearGradient>
+    <linearGradient id="accentEmerald" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#10B981"/>
+      <stop offset="100%" stop-color="#06B6D4"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1200" height="640" rx="20" fill="url(#bgGrad)"/>
+
+  <!-- Header -->
+  <text x="48" y="68" fill="#F8FAFC" font-family="ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="34" font-weight="700">bluapi <tspan fill="#38BDF8" font-size="22" font-weight="600">v3.7.0</tspan></text>
+  <text x="48" y="98" fill="#94A3B8" font-family="ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="16">Evidence-Based API Discovery, UI Blind-Spot Cross-Check &amp; Honest Execution Reports</text>
+
+  <rect x="780" y="44" width="176" height="36" rx="18" fill="#0F293D" stroke="#0284C7" stroke-width="1.2"/>
+  <text x="868" y="67" text-anchor="middle" fill="#7DD3FC" font-family="ui-sans-serif, system-ui, -apple-system, Segoe UI, sans-serif" font-size="13" font-weight="600">Zero Fabrication (file:line)</text>
+
+  <rect x="972" y="44" width="180" height="36" rx="18" fill="#062E2B" stroke="#10B981" stroke-width="1.2"/>
+  <text x="1062" y="67" text-anchor="middle" fill="#6EE7B7" font-family="ui-sans-serif, system-ui, -apple-system, Segoe UI, sans-serif" font-size="13" font-weight="600">Node + Python + Zero-CLI</text>
+
+  <!-- Card 1: Languages & Stacks -->
+  <rect x="48" y="132" width="352" height="284" rx="14" fill="#111827" stroke="#1E293B" stroke-width="1.5"/>
+  <rect x="48" y="132" width="352" height="6" rx="3" fill="url(#accentCyan)"/>
+  <text x="68" y="168" fill="#F1F5F9" font-family="ui-sans-serif, system-ui, -apple-system, Segoe UI, sans-serif" font-size="17" font-weight="700">Languages &amp; Backend Stacks</text>
+
+  <rect x="68" y="188" width="150" height="28" rx="6" fill="#1E293B"/><text x="143" y="207" text-anchor="middle" fill="#E2E8F0" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12.5" font-weight="600">Node / Deno / TS</text>
+  <rect x="230" y="188" width="150" height="28" rx="6" fill="#1E293B"/><text x="305" y="207" text-anchor="middle" fill="#E2E8F0" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12.5" font-weight="600">Python (FastAPI/Django)</text>
+
+  <rect x="68" y="226" width="150" height="28" rx="6" fill="#1E293B"/><text x="143" y="245" text-anchor="middle" fill="#E2E8F0" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12.5" font-weight="600">Go (Gin / Chi / Fiber)</text>
+  <rect x="230" y="226" width="150" height="28" rx="6" fill="#1E293B"/><text x="305" y="245" text-anchor="middle" fill="#E2E8F0" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12.5" font-weight="600">Rust (Axum / Actix)</text>
+
+  <rect x="68" y="264" width="150" height="28" rx="6" fill="#1E293B"/><text x="143" y="283" text-anchor="middle" fill="#E2E8F0" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12.5" font-weight="600">PHP (Laravel / Pest)</text>
+  <rect x="230" y="264" width="150" height="28" rx="6" fill="#1E293B"/><text x="305" y="283" text-anchor="middle" fill="#E2E8F0" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12.5" font-weight="600">Java / Kotlin (Spring)</text>
+
+  <rect x="68" y="302" width="150" height="28" rx="6" fill="#1E293B"/><text x="143" y="321" text-anchor="middle" fill="#E2E8F0" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12.5" font-weight="600">C# / .NET (TRX)</text>
+  <rect x="230" y="302" width="150" height="28" rx="6" fill="#1E293B"/><text x="305" y="321" text-anchor="middle" fill="#E2E8F0" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12.5" font-weight="600">Ruby (Rails / RSpec)</text>
+
+  <rect x="68" y="340" width="150" height="28" rx="6" fill="#1E293B"/><text x="143" y="359" text-anchor="middle" fill="#E2E8F0" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12.5" font-weight="600">Dart / Elixir (Phoenix)</text>
+  <rect x="230" y="340" width="150" height="28" rx="6" fill="#172554" stroke="#3B82F6" stroke-width="1"/><text x="305" y="359" text-anchor="middle" fill="#93C5FD" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12.5" font-weight="600">GraphQL · tRPC · RLS</text>
+
+  <text x="68" y="396" fill="#94A3B8" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12">REST · OpenAPI · Next.js Server Actions · Supabase</text>
+
+  <!-- Card 2: 6-Stage Pipeline -->
+  <rect x="424" y="132" width="352" height="284" rx="14" fill="#111827" stroke="#1E293B" stroke-width="1.5"/>
+  <rect x="424" y="132" width="352" height="6" rx="3" fill="url(#accentEmerald)"/>
+  <text x="444" y="168" fill="#F1F5F9" font-family="ui-sans-serif, system-ui, -apple-system, Segoe UI, sans-serif" font-size="17" font-weight="700">6-Stage Verification Pipeline</text>
+
+  <rect x="444" y="188" width="312" height="30" rx="6" fill="#1E293B"/>
+  <text x="458" y="208" fill="#38BDF8" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12.5" font-weight="700">1. Discovery</text>
+  <text x="556" y="208" fill="#CBD5E1" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12">Backend routes, bluarc &amp; env vars</text>
+
+  <rect x="444" y="224" width="312" height="30" rx="6" fill="#1E293B"/>
+  <text x="458" y="244" fill="#38BDF8" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12.5" font-weight="700">2. Contracts</text>
+  <text x="556" y="244" fill="#CBD5E1" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12">Payloads, auth, IDOR &amp; status codes</text>
+
+  <rect x="444" y="260" width="312" height="30" rx="6" fill="#1E293B"/>
+  <text x="458" y="280" fill="#FBBF24" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12.5" font-weight="700">3. Cross-Check</text>
+  <text x="564" y="280" fill="#CBD5E1" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12">Static UI-to-API mismatch scan</text>
+
+  <rect x="444" y="296" width="312" height="30" rx="6" fill="#1E293B"/>
+  <text x="458" y="316" fill="#34D399" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12.5" font-weight="700">4. Test Gen</text>
+  <text x="556" y="316" fill="#CBD5E1" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12">Self-contained 401/403/422/404</text>
+
+  <rect x="444" y="332" width="312" height="30" rx="6" fill="#1E293B"/>
+  <text x="458" y="352" fill="#34D399" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12.5" font-weight="700">5. Live Run</text>
+  <text x="556" y="352" fill="#CBD5E1" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12">Safety preflight + runner JSON/XML</text>
+
+  <rect x="444" y="372" width="312" height="28" rx="6" fill="#062E2B" stroke="#10B981" stroke-width="1"/>
+  <text x="600" y="391" text-anchor="middle" fill="#6EE7B7" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12" font-weight="700">6. Report: BLOCKED &gt; FAIL &gt; partial &gt; PASS</text>
+
+  <!-- Card 3: Vibe-Coder Tools & IDEs -->
+  <rect x="800" y="132" width="352" height="284" rx="14" fill="#111827" stroke="#1E293B" stroke-width="1.5"/>
+  <rect x="800" y="132" width="352" height="6" rx="3" fill="url(#accentCyan)"/>
+  <text x="820" y="168" fill="#F1F5F9" font-family="ui-sans-serif, system-ui, -apple-system, Segoe UI, sans-serif" font-size="17" font-weight="700">Supported Agents &amp; Tools</text>
+
+  <rect x="820" y="188" width="150" height="28" rx="6" fill="#1E293B"/><text x="895" y="207" text-anchor="middle" fill="#E2E8F0" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12.5" font-weight="600">Codex CLI</text>
+  <rect x="982" y="188" width="150" height="28" rx="6" fill="#1E293B"/><text x="1057" y="207" text-anchor="middle" fill="#E2E8F0" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12.5" font-weight="600">Claude Code</text>
+
+  <rect x="820" y="226" width="150" height="28" rx="6" fill="#1E293B"/><text x="895" y="245" text-anchor="middle" fill="#E2E8F0" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12.5" font-weight="600">Antigravity</text>
+  <rect x="982" y="226" width="150" height="28" rx="6" fill="#1E293B"/><text x="1057" y="245" text-anchor="middle" fill="#E2E8F0" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12.5" font-weight="600">Cursor (.mdc)</text>
+
+  <rect x="820" y="264" width="150" height="28" rx="6" fill="#1E293B"/><text x="895" y="283" text-anchor="middle" fill="#E2E8F0" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12.5" font-weight="600">Windsurf</text>
+  <rect x="982" y="264" width="150" height="28" rx="6" fill="#1E293B"/><text x="1057" y="283" text-anchor="middle" fill="#E2E8F0" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12.5" font-weight="600">GitHub Copilot</text>
+
+  <rect x="820" y="302" width="150" height="28" rx="6" fill="#1E293B"/><text x="895" y="321" text-anchor="middle" fill="#E2E8F0" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12.5" font-weight="600">Cline / Roo Code</text>
+  <rect x="982" y="302" width="150" height="28" rx="6" fill="#1E293B"/><text x="1057" y="321" text-anchor="middle" fill="#E2E8F0" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12.5" font-weight="600">Gemini CLI</text>
+
+  <rect x="820" y="340" width="150" height="28" rx="6" fill="#1E293B"/><text x="895" y="359" text-anchor="middle" fill="#E2E8F0" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12.5" font-weight="600">OpenCode</text>
+  <rect x="982" y="340" width="150" height="28" rx="6" fill="#062E2B" stroke="#10B981" stroke-width="1"/><text x="1057" y="359" text-anchor="middle" fill="#6EE7B7" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12.5" font-weight="600">.agents + MCP Server</text>
+
+  <text x="820" y="396" fill="#94A3B8" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12">Zero-CLI: Lovable · Bolt.new · v0 · Replit</text>
+
+  <!-- Bottom Banner: Modes & Ecosystem -->
+  <rect x="48" y="438" width="1104" height="162" rx="14" fill="#111827" stroke="#1E293B" stroke-width="1.5"/>
+
+  <text x="72" y="474" fill="#F1F5F9" font-family="ui-sans-serif, system-ui, sans-serif" font-size="15" font-weight="700">Explicit Execution Modes:</text>
+  <rect x="278" y="453" width="142" height="30" rx="15" fill="#1E293B"/><text x="349" y="473" text-anchor="middle" fill="#93C5FD" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12.5">discovery-only</text>
+  <rect x="434" y="453" width="150" height="30" rx="15" fill="#1E293B"/><text x="509" y="473" text-anchor="middle" fill="#FDE68A" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12.5">crosscheck-only</text>
+  <rect x="598" y="453" width="140" height="30" rx="15" fill="#1E293B"/><text x="668" y="473" text-anchor="middle" fill="#A7F3D0" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12.5">generate-only</text>
+  <rect x="752" y="453" width="110" height="30" rx="15" fill="#064E3B" stroke="#10B981" stroke-width="1"/><text x="807" y="473" text-anchor="middle" fill="#6EE7B7" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12.5" font-weight="700">full-run</text>
+  <text x="880" y="473" fill="#94A3B8" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12.5">(Only full-run starts servers/tests)</text>
+
+  <line x1="72" y1="500" x2="1128" y2="500" stroke="#1E293B" stroke-width="1"/>
+
+  <text x="72" y="532" fill="#F1F5F9" font-family="ui-sans-serif, system-ui, sans-serif" font-size="15" font-weight="700">One-Way Ecosystem Handoff:</text>
+  <rect x="296" y="512" width="236" height="30" rx="6" fill="#0F293D" stroke="#0284C7" stroke-width="1"/><text x="414" y="532" text-anchor="middle" fill="#7DD3FC" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12.5" font-weight="600">bluapi (API Contracts &amp; Tests)</text>
+  <text x="556" y="532" text-anchor="middle" fill="#64748B" font-family="ui-sans-serif, system-ui, sans-serif" font-size="18" font-weight="700">--&gt;</text>
+  <rect x="580" y="512" width="236" height="30" rx="6" fill="#1E293B"/><text x="698" y="532" text-anchor="middle" fill="#E2E8F0" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12.5">blupaw (Browser / UI E2E)</text>
+  <text x="832" y="532" text-anchor="middle" fill="#64748B" font-family="ui-sans-serif, system-ui, sans-serif" font-size="15">+</text>
+  <rect x="848" y="512" width="280" height="30" rx="6" fill="#1E293B"/><text x="988" y="532" text-anchor="middle" fill="#E2E8F0" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12.5">bluger (Debug) · Audit Skills</text>
+
+  <text x="72" y="576" fill="#94A3B8" font-family="ui-sans-serif, system-ui, sans-serif" font-size="13">Artifacts: <tspan fill="#E2E8F0" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">blu-result/bluapi/api-inventory.md</tspan> · <tspan fill="#E2E8F0" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">blu-result/bluapi/reports/run test (X).md</tspan> · Redacted Secrets</text>
+</svg>
