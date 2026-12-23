@@ -28,6 +28,8 @@ Use these patterns in **Stage 4 (Test Planning & Generation)** and **Stage 5 (Li
 | Rust `cargo test` | `ok` (`test: ok`) | `FAILED` (`test: failed`) | `ignored` | Captures `---- <name> stdout ----` error output |
 | .NET `dotnet test --logger trx` | `Passed` | `Failed` / `Timeout` / `Aborted` | `NotExecuted` | `Inconclusive` -> `TODO` (`todo` flag); never `PASS` |
 | Ruby `rspec --format json` | `passed` | `failed` | `pending` | Pending with `todo`/`unimplemented` -> `TODO`; never `PASS` |
+| Dart `dart test --file-reporter=json` | `result: success` | `failure` / `error` | `skipped: true` | Hidden internal test-group events dropped |
+| Deno / Elixir (`ExUnit` JUnit XML) | passed testcase | `failure` / `error` | `<skipped>` | Parsed via JUnit XML (`--framework deno` / `--framework exunit`) |
 
 ### Machine-Readable Reporter Commands & One-Command CLI Pipeline
 
@@ -44,8 +46,11 @@ Use these patterns in **Stage 4 (Test Planning & Generation)** and **Stage 5 (Li
 | .NET `dotnet test` | `dotnet test --logger "trx;LogFileName=results.trx" --results-directory blu-result` |
 | Java / Kotlin JUnit 5 | `mvn test` (`target/surefire-reports/TEST-*.xml`) or `./gradlew test` (`build/test-results/test/TEST-*.xml`) |
 | Ruby RSpec | `bundle exec rspec spec/api --format json --out blu-result/rspec-results.json` |
+| Dart (`Dart Frog` / `Shelf`) | `dart test --file-reporter=json:blu-result/dart-results.jsonl test/api/` |
+| Deno (`Fresh` / `Oak`) | `deno test --allow-net --junit-path=blu-result/deno-results.xml tests/api/` |
+| Elixir (`Phoenix`) | `mix test test/api/ --formatter JUnitFormatter` (writes JUnit XML; parse with `--framework exunit`) |
 
-Any language can generate `blu-result/bluapi/api-inventory.md` + `run test (N+1).md` + validation in one step:
+Any language can generate `blu-result/bluapi/api-inventory.md` + `run test (N+1).md` + validation in one step (`render-report.mjs` or Python fallback `bluapi_cli.py`):
 
 ```bash
 node "<installed-skill>/scripts/render-report.mjs" --generate \
@@ -518,6 +523,21 @@ RSpec.describe 'Notes API' do
   end
 end
 ```
+- **Dart (`dart test --file-reporter=json`):**
+```dart
+test('T-001 GET /api/notes -> 401 unauthenticated', () async {
+  final res = await http.get(Uri.parse('$baseUrl/api/notes'));
+  expect(res.statusCode, 401);
+});
+```
+- **Elixir (`ExUnit` — `test/api/notes_api_test.exs`):**
+```elixir
+test "T-001 GET /api/notes -> 401 unauthenticated", %{conn: conn} do
+  conn = get(conn, ~p"/api/notes")
+  assert json_response(conn, 401)
+end
+```
+- **Convex / Firebase Functions (HTTP API):** Invoke the local emulator endpoint (`http://127.0.0.1:5001/<proj>/<region>/<fn>` or Convex `/api/query`) with unauthenticated, bad-args (`400`), and unauthorized (`401`/`403`) payloads.
 
 ---
 

@@ -387,6 +387,46 @@ export function parseRSpecJson(input) {
   return entries;
 }
 
+export function parseDartTestJson(input) {
+  const lines = String(input ?? "").split(/\r?\n/);
+  const tests = new Map();
+  const errors = new Map();
+  const entries = [];
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed.startsWith("{")) continue;
+    let ev;
+    try {
+      ev = JSON.parse(trimmed);
+    } catch {
+      continue;
+    }
+    if (ev.type === "testStart" && ev.test && typeof ev.test.id === "number") {
+      tests.set(ev.test.id, ev.test);
+    } else if (ev.type === "error" && typeof ev.testID === "number") {
+      const prev = errors.get(ev.testID) || [];
+      if (ev.error) prev.push(String(ev.error));
+      errors.set(ev.testID, prev);
+    } else if (ev.type === "testDone" && typeof ev.testID === "number") {
+      if (ev.hidden === true) continue;
+      const info = tests.get(ev.testID);
+      if (!info || !info.name) continue;
+      const skipped = Boolean(ev.skipped);
+      const status = skipped ? "SKIP" : ev.result === "success" ? "PASS" : "FAIL";
+      entries.push(makeEntry({
+        name: info.name,
+        status,
+        flags: { skip: skipped },
+        raw: ev,
+        message: (errors.get(ev.testID) || []).join("\n"),
+        file: info.url || null,
+      }));
+    }
+  }
+  return entries;
+}
+
 export function normalizeRunnerResults(input, { framework = 'auto' } = {}) {
   const kind = String(framework || 'auto').toLowerCase();
   if (kind === 'node' || kind === 'node-envelope' || kind === 'node-test') {
@@ -395,10 +435,13 @@ export function normalizeRunnerResults(input, { framework = 'auto' } = {}) {
   if (kind === 'playwright') return parsePlaywrightJson(input);
   if (kind === 'jest' || kind === 'vitest') return parseJestVitestJson(input);
   if (kind === 'go') return parseGoTestJson(input);
-  if (kind === 'pytest' || kind === 'phpunit' || kind === 'junit') return parseJUnitXml(input);
+  if (kind === 'pytest' || kind === 'phpunit' || kind === 'junit' || kind === 'deno' || kind === 'exunit') {
+    return parseJUnitXml(input);
+  }
   if (kind === 'trx' || kind === 'dotnet') return parseDotnetTrx(input);
   if (kind === 'rust' || kind === 'cargo') return parseCargoTest(input);
   if (kind === 'rspec' || kind === 'ruby') return parseRSpecJson(input);
+  if (kind === 'dart' || kind === 'flutter') return parseDartTestJson(input);
 
   if (typeof input === 'string') {
     const trimmed = input.trim();
@@ -411,6 +454,7 @@ export function normalizeRunnerResults(input, { framework = 'auto' } = {}) {
       return normalizeRunnerResults(JSON.parse(trimmed), { framework: 'auto' });
     } catch (err) {
       if (!/Unexpected|JSON/.test(err.message || '')) throw err;
+      if (/"type"\s*:\s*"testStart"/.test(trimmed)) return parseDartTestJson(trimmed);
       if (/^test\s+\S+\s+\.\.\.\s+(?:ok|FAILED|ignored)/m.test(trimmed) || /"type"\s*:\s*"test"/.test(trimmed)) {
         return parseCargoTest(trimmed);
       }

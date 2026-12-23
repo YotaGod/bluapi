@@ -5,6 +5,17 @@ All notable changes to `bluapi` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.7.0] - 2026-12-23
+
+### Added
+- **Non-Node Python 3 Parity CLI (`skills/bluapi/scripts/bluapi_cli.py`):** Zero-dependency Python 3 equivalent for `safety-preflight`, `redact`, `validate-artifacts`, and `generate` in Python/Go/Rust/PHP/Java/.NET/Ruby environments without Node.js.
+- **Stdio MCP Server (`skills/bluapi/scripts/mcp_server.mjs`):** Exposes `bluapi_safety_preflight`, `bluapi_redact`, `bluapi_validate_artifacts`, and `bluapi_generate_report` to MCP IDEs.
+- **Zero-CLI Prompts (`skills/bluapi/references/zero-cli-prompt.md`, `docs/copy-paste-prompt.md`):** Copy-paste protocol for Lovable, Bolt.new, v0, Replit, ChatGPT, and Claude Web.
+- **Dart, Deno, Elixir & `gemini`/`every` Installer Presets:** Added `parseDartTestJson`, Deno/ExUnit JUnit XML mapping, Convex/Firebase test patterns, `--agent gemini` (`GEMINI.md`) + `--agent every`, and synced `.cursor/rules/bluapi.mdc`, `.windsurfrules`, `.clinerules`, and `GEMINI.md` in `scripts/install.*`.
+
+### Changed
+- Updated `SKILL.md` (`v3.7.0`), `README.md`, `scripts/README.md`, `tests/validate.py`, `tests/test-helpers.mjs`, and `.github/workflows/validate.yml` with multi-runtime helper fallback, MCP server handshake test, Dart JSON parser tests, and expanded IDE rule smoke checks.
+
 ## [3.6.0] - 2026-12-23
 
 ### Added

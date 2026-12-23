@@ -62,11 +62,13 @@ Use these rules during **Stage 1 (Discovery)** and **Stage 2 (Contract Verificat
 - **Laravel:** `routes/api.php`, `bootstrap/app.php`, `Route::apiResource`, `FormRequest::rules()` (`422` implicit), `Policies` (`403`).
 - **Rails / Sinatra:** `config/routes.rb` (`resources`, `namespace :api`), `app/controllers/**` (`before_action :authenticate_user!`), strong params (`params.require(...).permit(...)`), Pundit/CanCanCan (`403`).
 
-### 7. Go, Rust, Java/Kotlin & C# / .NET
+### 7. Go, Rust, Java/Kotlin, C# / .NET, Dart & Elixir
 - **Go (`net/http`, Gin, Echo, Chi, Fiber):** `mux.HandleFunc`, `r.Group`, struct tags (`binding:"required"`, `validate:"required"`).
 - **Rust (`Axum`, `Actix-web`, `Rocket`):** `Router::new().route(...)`, `#[get/post("/...")]`, `Json<T>` / `serde::Deserialize` / `validator`, auth extractors, `StatusCode` mappings.
 - **Java / Kotlin (`Spring Boot`, `Ktor`):** `@RestController`, `@RequestMapping`, `routing { get/post(...) }`, `@Valid` DTOs, `@PreAuthorize` / Spring Security config.
 - **C# / ASP.NET Core:** `[ApiController]`, `[Route("api/[controller]")]`, `[HttpGet]`/`[HttpPost]`, Minimal APIs (`app.MapGet`/`MapPost`/`MapGroup`), `[Authorize(Roles = ...)]` / `.RequireAuthorization()`, DataAnnotations / FluentValidation.
+- **Dart (`Dart Frog` / `Shelf`) & Deno (`Fresh` / `Oak` / `Hono`):** `routes/**/*.dart` (`onRequest`), `routes/api/**` (`handler`), `Request.headers['authorization']`, status codes.
+- **Elixir (`Phoenix` / `Plug`):** `lib/*_web/router.ex` (`scope "/api"`, `pipe_through`), controllers, `Ecto.Changeset` validations (`422` fallback view), Plug auth modules.
 
 ### 8. Serverless & GraphQL
 - **Serverless (AWS Lambda / Vercel / Cloudflare Workers):** `serverless.yml` / `template.yaml` HTTP events, `functions/**`, `api/**`.

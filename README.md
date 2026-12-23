@@ -2,7 +2,7 @@
 
 **Evidence-Based API Discovery, UI Blind-Spot Cross-Check & Testing Skill** for AI coding agents.
 
-`bluapi` operates on the **API / HTTP / GraphQL layer** to eliminate UI blind spots, automate negative and auth/ownership testing, and produce repeatable API test scripts plus honest execution reports.
+`bluapi` operates on the **API / HTTP / GraphQL / tRPC / Server-Action / Edge-Function layer** across languages and vibe-coding tools to eliminate UI blind spots, automate negative and auth/ownership testing, and produce repeatable API test scripts plus honest execution reports.
 
 ---
 
@@ -27,10 +27,10 @@
 
 ## Requirements
 
-- **Node.js `>=20`:** Required by the agent helper scripts (`skills/bluapi/scripts/*.mjs`: preflight, runner normalization, secret redaction, report/inventory rendering, artifact validation). Generated test suites under `tests/api/` use each project's native language/runner and stay self-contained without Node.js dependencies.
+- **Node.js `>=20` or Python 3:** Agent helper automation uses zero-dependency Node.js ESM (`skills/bluapi/scripts/*.mjs`) or the zero-dependency Python 3 parity CLI (`skills/bluapi/scripts/bluapi_cli.py`). Generated test suites under `tests/api/` stay self-contained in each project's native language/runner without helper runtime dependencies. For web builders without CLI access, see [`references/zero-cli-prompt.md`](skills/bluapi/references/zero-cli-prompt.md) and [`docs/copy-paste-prompt.md`](docs/copy-paste-prompt.md).
 - **Linux / macOS:** `bash`, `curl`, `mktemp`
 - **Windows:** PowerShell 5.1+ or PowerShell 7+ (Note: `install.ps1` preserves UTF-8 BOM vs. UTF-8 no-BOM on `AGENTS.md`/`CLAUDE.md`; legacy non-UTF-8 encodings are not preserved).
-- **Target Project Test Runner (for `full-run`):** Playwright (`playwright.request.newContext()`), Vitest, Jest + `supertest`, `pytest` + `httpx`, PHPUnit/Pest, `go test`, Rust `cargo test`, .NET `dotnet test`, Java/Kotlin JUnit 5, Ruby `rspec`, or Node's built-in `node --test`.
+- **Target Project Test Runner (for `full-run`):** Playwright (`playwright.request.newContext()`), Vitest, Jest + `supertest`, `pytest` + `httpx`, PHPUnit/Pest, `go test`, Rust `cargo test`, .NET `dotnet test`, Java/Kotlin JUnit 5, Ruby `rspec`, Dart `dart test`, Deno `deno test`, Elixir `mix test` (`ExUnit`), or Node's built-in `node --test`.
 
 ---
 
@@ -46,10 +46,12 @@
 | `windsurf` | `.windsurf/skills/bluapi` | `~/.codeium/windsurf/skills/bluapi` |
 | `copilot` | `.github/skills/bluapi` | `~/.copilot/skills/bluapi` |
 | `cline` | `.cline/skills/bluapi` | `~/.cline/skills/bluapi` |
+| `gemini` | `.gemini/skills/bluapi` | `~/.gemini/skills/bluapi` |
 | `universal` (Roo Code, Amp, exported Bolt/Lovable/v0/Replit repos) | `.agents/skills/bluapi` | `~/.agents/skills/bluapi` |
+| `every` | All skill dirs + all IDE rule files | All global skill dirs |
 | Custom (`--target` / `-Target`) | `<dir>` | `<dir>` |
 
-When `--scope project` is used without `--target`, `AGENTS.md`, `CLAUDE.md`, and/or `.github/copilot-instructions.md` are synced dynamically to list only the agents currently installed (and stale `bluapi` blocks are removed even if no agents remain). Projects created in browser tools (**Lovable / Bolt.new / v0 / Replit**) should be exported or opened in a local workspace/IDE so the backend server and test runner can execute safely in Stages 5–6.
+When `--scope project` is used without `--target`, `AGENTS.md`, `CLAUDE.md`, `.github/copilot-instructions.md`, `.cursor/rules/bluapi.mdc`, `.windsurfrules`, `.clinerules`, and `GEMINI.md` are synced dynamically for installed agents (and installer-created blocks/files are removed cleanly on uninstall). Projects created in web builders (**Lovable / Bolt.new / v0 / Replit**) can also use [`docs/copy-paste-prompt.md`](docs/copy-paste-prompt.md) or export locally for Stages 5–6.
 
 ---
 
@@ -65,6 +67,24 @@ curl -fsSL https://raw.githubusercontent.com/YotaGod/bluapi/main/scripts/install
 ```powershell
 # Windows (PowerShell)
 irm https://raw.githubusercontent.com/YotaGod/bluapi/main/scripts/install.ps1 | iex
+
+# Project-scoped install via scriptblock
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/YotaGod/bluapi/main/scripts/install.ps1))) -Scope project
+```
+
+### One-Command Reporting (Any Language) & Optional MCP Server
+
+```bash
+# Node.js helper pipeline (works for pytest/go/cargo/dotnet/rspec/dart/phpunit output)
+node "<installed-skill>/scripts/render-report.mjs" --generate \
+  --config bluapi-run.json --runner-output results.xml --framework auto --out-dir blu-result/bluapi
+
+# Pure-Python 3 fallback (non-Node environments)
+python "<installed-skill>/scripts/bluapi_cli.py" generate \
+  --config bluapi-run.json --runner-output results.xml --framework pytest --out-dir blu-result/bluapi
+
+# Optional stdio MCP server (Cursor, Claude Code, Windsurf, Cline, Antigravity)
+node "<installed-skill>/scripts/mcp_server.mjs"
 ```
 
 ### From a Local Clone
@@ -118,8 +138,9 @@ C:\path\to\bluapi\scripts\install.ps1 -Scope project -Agent all -Uninstall
 
 ## Repository Layout
 
-- `skills/bluapi/SKILL.md` & `skills/bluapi/references/`: Core 6-stage lifecycle, discovery rules, frontend cross-check, test patterns, and templates (with Target Safety Preflight, Regression Delta, and OpenAPI/GraphQL support).
-- `skills/bluapi/scripts/`: Zero-dependency Node.js ESM helpers (`redact.mjs`, `node-json-reporter.mjs`, `runner-results.mjs`, `aggregate-report.mjs`, `render-report.mjs`, `validate-artifacts.mjs`, `safety-preflight.mjs`) installed alongside the skill.
+- `docs/copy-paste-prompt.md` & `skills/bluapi/references/zero-cli-prompt.md`: Copy-paste prompts for web builders (**Lovable, Bolt.new, v0, Replit, ChatGPT, Claude Web**).
+- `skills/bluapi/SKILL.md` & `skills/bluapi/references/`: Core 6-stage lifecycle, discovery rules, frontend cross-check, test patterns, and templates (with Target Safety Preflight, Regression Delta, tRPC/Supabase/BaaS, and OpenAPI/GraphQL support).
+- `skills/bluapi/scripts/`: Zero-dependency Node.js ESM helpers (`redact.mjs`, `node-json-reporter.mjs`, `runner-results.mjs`, `aggregate-report.mjs`, `render-report.mjs`, `validate-artifacts.mjs`, `safety-preflight.mjs`, `mcp_server.mjs`) plus Python 3 parity CLI (`bluapi_cli.py`).
 - `scripts/install.sh` & `scripts/install.ps1`: Cross-platform atomic installers with ownership guard and `--uninstall`.
 - `tests/`: Static validator (`validate.py`), helper unit tests (`test-helpers.mjs`), scenarios, `express-sample`, `graphql-openapi-sample`, and `python-sample` fixtures.
 

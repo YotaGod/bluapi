@@ -45,9 +45,9 @@ blu-result/bluapi/reports/run test (X).md
 - **Target Project:** <project name / path>
 - **Execution Mode:** full-run
 - **Scope:** <Full Backend | prefix/module>
-- **Framework Detected:** <Express.js | NestJS | Next.js | tRPC | Supabase | SvelteKit | Nuxt | FastAPI | Flask | Django | Laravel | Rails | Go | Rust | Spring | ASP.NET | GraphQL>
+- **Framework Detected:** <Express.js | NestJS | Next.js | tRPC | Supabase | SvelteKit | Nuxt | FastAPI | Flask | Django | Laravel | Rails | Go | Rust | Spring | ASP.NET | Dart Frog | Phoenix | Deno | GraphQL>
 - **Base URL:** <http://127.0.0.1:PORT>
-- **Test Runner:** <Playwright | Vitest | Jest | pytest | PHPUnit | go test | Rust cargo test | .NET dotnet test (TRX) | Java JUnit | Ruby RSpec | Node built-in test runner>
+- **Test Runner:** <Playwright | Vitest | Jest | pytest | PHPUnit | go test | Rust cargo test | .NET dotnet test (TRX) | Java JUnit | Ruby RSpec | Dart test | Deno test | Elixir ExUnit | Node built-in test runner>
 - **New Test Dependencies Added:** <None | list>
 - **Test Script Location:** `<tests/api/...>`
 - **Command Executed:** `<exact command run | Not executed>`

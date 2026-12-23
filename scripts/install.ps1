@@ -3,7 +3,7 @@ param(
     [ValidateSet("project", "global")]
     [string]$Scope = "global",
 
-    [ValidateSet("all", "codex", "claude", "antigravity", "opencode", "cursor", "windsurf", "copilot", "cline", "universal")]
+    [ValidateSet("all", "every", "codex", "claude", "antigravity", "opencode", "cursor", "windsurf", "copilot", "cline", "gemini", "universal")]
     [string]$Agent = "all",
 
     [string]$Target = "",
@@ -24,7 +24,7 @@ if ($Help) {
 bluapi installer (Windows PowerShell)
 
 Usage:
-  install.ps1 [-Scope <project|global>] [-Agent <all|codex|claude|antigravity|opencode|cursor|windsurf|copilot|cline|universal>] [-Target <dir>] [-DryRun] [-Upgrade] [-Uninstall] [-Help]
+  install.ps1 [-Scope <project|global>] [-Agent <all|every|codex|claude|antigravity|opencode|cursor|windsurf|copilot|cline|gemini|universal>] [-Target <dir>] [-DryRun] [-Upgrade] [-Uninstall] [-Help]
 
 Options:
   -Scope      Install into current project or user home (default: global)
@@ -54,6 +54,7 @@ $Files = @(
     "references/api-inventory-template.md",
     "references/api-test-patterns.md",
     "references/report-template.md",
+    "references/zero-cli-prompt.md",
     "scripts/README.md",
     "scripts/redact.mjs",
     "scripts/node-json-reporter.mjs",
@@ -61,7 +62,9 @@ $Files = @(
     "scripts/aggregate-report.mjs",
     "scripts/render-report.mjs",
     "scripts/validate-artifacts.mjs",
-    "scripts/safety-preflight.mjs"
+    "scripts/safety-preflight.mjs",
+    "scripts/mcp_server.mjs",
+    "scripts/bluapi_cli.py"
 )
 
 $ScriptDir = if ($PSScriptRoot) { $PSScriptRoot } else { (Get-Location).Path }
@@ -72,26 +75,28 @@ $Targets = @()
 if ($Target) {
     $Targets += $Target
 } elseif ($Scope -eq "project") {
-    if ($Agent -eq "all" -or $Agent -eq "codex") { $Targets += ".codex\skills\bluapi" }
-    if ($Agent -eq "all" -or $Agent -eq "claude") { $Targets += ".claude\skills\bluapi" }
-    if ($Agent -eq "all" -or $Agent -eq "antigravity") { $Targets += ".agent\skills\bluapi" }
-    if ($Agent -eq "all" -or $Agent -eq "opencode") { $Targets += ".opencode\skills\bluapi" }
-    if ($Agent -eq "all" -or $Agent -eq "cursor") { $Targets += ".cursor\skills\bluapi" }
-    if ($Agent -eq "all" -or $Agent -eq "windsurf") { $Targets += ".windsurf\skills\bluapi" }
-    if ($Agent -eq "all" -or $Agent -eq "copilot") { $Targets += ".github\skills\bluapi" }
-    if ($Agent -eq "all" -or $Agent -eq "cline") { $Targets += ".cline\skills\bluapi" }
-    if ($Agent -eq "all" -or $Agent -eq "universal") { $Targets += ".agents\skills\bluapi" }
+    if ($Agent -in @("all", "every", "codex")) { $Targets += ".codex\skills\bluapi" }
+    if ($Agent -in @("all", "every", "claude")) { $Targets += ".claude\skills\bluapi" }
+    if ($Agent -in @("all", "every", "antigravity")) { $Targets += ".agent\skills\bluapi" }
+    if ($Agent -in @("all", "every", "opencode")) { $Targets += ".opencode\skills\bluapi" }
+    if ($Agent -in @("all", "every", "cursor")) { $Targets += ".cursor\skills\bluapi" }
+    if ($Agent -in @("all", "every", "windsurf")) { $Targets += ".windsurf\skills\bluapi" }
+    if ($Agent -in @("all", "every", "copilot")) { $Targets += ".github\skills\bluapi" }
+    if ($Agent -in @("all", "every", "cline")) { $Targets += ".cline\skills\bluapi" }
+    if ($Agent -in @("all", "every", "gemini")) { $Targets += ".gemini\skills\bluapi" }
+    if ($Agent -in @("all", "every", "universal")) { $Targets += ".agents\skills\bluapi" }
 } else {
     $HomeDir = $env:USERPROFILE
-    if ($Agent -eq "all" -or $Agent -eq "codex") { $Targets += (Join-Path $HomeDir ".codex\skills\bluapi") }
-    if ($Agent -eq "all" -or $Agent -eq "claude") { $Targets += (Join-Path $HomeDir ".claude\skills\bluapi") }
-    if ($Agent -eq "all" -or $Agent -eq "antigravity") { $Targets += (Join-Path $HomeDir ".gemini\antigravity\skills\bluapi") }
-    if ($Agent -eq "all" -or $Agent -eq "opencode") { $Targets += (Join-Path $HomeDir ".config\opencode\skills\bluapi") }
-    if ($Agent -eq "all" -or $Agent -eq "cursor") { $Targets += (Join-Path $HomeDir ".cursor\skills\bluapi") }
-    if ($Agent -eq "all" -or $Agent -eq "windsurf") { $Targets += (Join-Path $HomeDir ".codeium\windsurf\skills\bluapi") }
-    if ($Agent -eq "all" -or $Agent -eq "copilot") { $Targets += (Join-Path $HomeDir ".copilot\skills\bluapi") }
-    if ($Agent -eq "all" -or $Agent -eq "cline") { $Targets += (Join-Path $HomeDir ".cline\skills\bluapi") }
-    if ($Agent -eq "all" -or $Agent -eq "universal") { $Targets += (Join-Path $HomeDir ".agents\skills\bluapi") }
+    if ($Agent -in @("all", "every", "codex")) { $Targets += (Join-Path $HomeDir ".codex\skills\bluapi") }
+    if ($Agent -in @("all", "every", "claude")) { $Targets += (Join-Path $HomeDir ".claude\skills\bluapi") }
+    if ($Agent -in @("all", "every", "antigravity")) { $Targets += (Join-Path $HomeDir ".gemini\antigravity\skills\bluapi") }
+    if ($Agent -in @("all", "every", "opencode")) { $Targets += (Join-Path $HomeDir ".config\opencode\skills\bluapi") }
+    if ($Agent -in @("all", "every", "cursor")) { $Targets += (Join-Path $HomeDir ".cursor\skills\bluapi") }
+    if ($Agent -in @("all", "every", "windsurf")) { $Targets += (Join-Path $HomeDir ".codeium\windsurf\skills\bluapi") }
+    if ($Agent -in @("all", "every", "copilot")) { $Targets += (Join-Path $HomeDir ".copilot\skills\bluapi") }
+    if ($Agent -in @("all", "every", "cline")) { $Targets += (Join-Path $HomeDir ".cline\skills\bluapi") }
+    if ($Agent -in @("all", "every", "gemini")) { $Targets += (Join-Path $HomeDir ".gemini\skills\bluapi") }
+    if ($Agent -in @("all", "every", "universal")) { $Targets += (Join-Path $HomeDir ".agents\skills\bluapi") }
 }
 
 function Write-PreservingEncoding {
@@ -131,7 +136,13 @@ function Remove-BluapiBlock {
         $Updated = [regex]::Replace($Raw, "(?s)\r?\n<!-- bluapi:start -->.*?<!-- bluapi:end -->", "")
     }
 
-    if ($HasCreatedMarker -and [string]::IsNullOrWhiteSpace($Updated)) {
+    $CheckEmpty = if ($FilePath -like "*bluapi.mdc") {
+        [regex]::Replace($Updated, "(?s)^---.*?---\s*", "")
+    } else {
+        $Updated
+    }
+
+    if ($HasCreatedMarker -and [string]::IsNullOrWhiteSpace($CheckEmpty)) {
         if ($PSCmdlet.ShouldProcess($FilePath, "Remove installer-created instruction file")) {
             Remove-Item -Path $AbsPath -Force
             Write-Output "  [ok] removed installer-created $FilePath"
@@ -148,7 +159,8 @@ function Remove-BluapiBlock {
 function Sync-BluapiInstructionFile {
     param(
         [string]$FilePath,
-        [string]$PathsText
+        [string]$PathsText,
+        [string]$Frontmatter = ""
     )
 
     if ([string]::IsNullOrEmpty($PathsText)) {
@@ -185,7 +197,7 @@ function Sync-BluapiInstructionFile {
         if ($ParentDir -and (-not (Test-Path $ParentDir))) {
             New-Item -ItemType Directory -Path $ParentDir -Force | Out-Null
         }
-        Write-PreservingEncoding -FilePath $AbsPath -Content ($Block + "`n")
+        Write-PreservingEncoding -FilePath $AbsPath -Content ($Frontmatter + $Block + "`n")
     }
     Write-Output "  [ok] synced $FilePath"
 }
@@ -217,9 +229,15 @@ function Get-InstalledCopilotMdPath {
 }
 
 function Sync-AllProjectInstructionFiles {
+    $CursorMdcHeader = "---`ndescription: bluapi API discovery, cross-check & testing rules`nglobs:`nalwaysApply: true`n---`n`n"
     $AgentsPaths = Get-InstalledAgentsMdPath
     $ClaudePaths = Get-InstalledClaudeMdPath
     $CopilotPaths = Get-InstalledCopilotMdPath
+    $CursorPaths = if (Test-Path ".cursor\skills\bluapi\SKILL.md") { '`.cursor/skills/bluapi/SKILL.md`' } elseif (-not $Uninstall -and $Agent -eq "every") { '`.agents/skills/bluapi/SKILL.md`' } else { "" }
+    $WindsurfPaths = if (Test-Path ".windsurf\skills\bluapi\SKILL.md") { '`.windsurf/skills/bluapi/SKILL.md`' } elseif (-not $Uninstall -and $Agent -eq "every") { '`.agents/skills/bluapi/SKILL.md`' } else { "" }
+    $ClinePaths = if (Test-Path ".cline\skills\bluapi\SKILL.md") { '`.cline/skills/bluapi/SKILL.md`' } elseif (-not $Uninstall -and $Agent -eq "every") { '`.agents/skills/bluapi/SKILL.md`' } else { "" }
+    $GeminiPaths = if (Test-Path ".gemini\skills\bluapi\SKILL.md") { '`.gemini/skills/bluapi/SKILL.md`' } elseif (-not $Uninstall -and $Agent -eq "every") { '`.agents/skills/bluapi/SKILL.md`' } else { "" }
+
     if ($AgentsPaths -or (Test-Path "AGENTS.md")) {
         Sync-BluapiInstructionFile -FilePath "AGENTS.md" -PathsText $AgentsPaths
     }
@@ -228,6 +246,18 @@ function Sync-AllProjectInstructionFiles {
     }
     if ($CopilotPaths -or (Test-Path ".github\copilot-instructions.md")) {
         Sync-BluapiInstructionFile -FilePath ".github\copilot-instructions.md" -PathsText $CopilotPaths
+    }
+    if ($CursorPaths -or (Test-Path ".cursor\rules\bluapi.mdc")) {
+        Sync-BluapiInstructionFile -FilePath ".cursor\rules\bluapi.mdc" -PathsText $CursorPaths -Frontmatter $CursorMdcHeader
+    }
+    if ($WindsurfPaths -or (Test-Path ".windsurfrules")) {
+        Sync-BluapiInstructionFile -FilePath ".windsurfrules" -PathsText $WindsurfPaths
+    }
+    if ($ClinePaths -or (Test-Path ".clinerules")) {
+        Sync-BluapiInstructionFile -FilePath ".clinerules" -PathsText $ClinePaths
+    }
+    if ($GeminiPaths -or (Test-Path "GEMINI.md")) {
+        Sync-BluapiInstructionFile -FilePath "GEMINI.md" -PathsText $GeminiPaths
     }
 }
 

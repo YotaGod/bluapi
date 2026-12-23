@@ -19,7 +19,7 @@ Usage:
 
 Options:
   --scope <project|global>                              Install into current project or user home (default: global)
-  --agent <all|codex|claude|antigravity|opencode|cursor|windsurf|copilot|cline|universal>
+  --agent <all|every|codex|claude|antigravity|opencode|cursor|windsurf|copilot|cline|gemini|universal>
                                                         Target AI agent directory (default: all)
   --target <dir>                                        Install into a custom target directory (overrides --agent)
   --dry-run                                             Show planned actions without writing files
@@ -104,9 +104,9 @@ case "$SCOPE" in
 esac
 
 case "$AGENT" in
-  all|codex|claude|antigravity|opencode|cursor|windsurf|copilot|cline|universal) ;;
+  all|every|codex|claude|antigravity|opencode|cursor|windsurf|copilot|cline|gemini|universal) ;;
   *)
-    echo "Invalid --agent '$AGENT'. Must be 'all', 'codex', 'claude', 'antigravity', 'opencode', 'cursor', 'windsurf', 'copilot', 'cline', or 'universal'." >&2
+    echo "Invalid --agent '$AGENT'." >&2
     exit 1
     ;;
 esac
@@ -131,6 +131,7 @@ FILES=(
   "references/api-inventory-template.md"
   "references/api-test-patterns.md"
   "references/report-template.md"
+  "references/zero-cli-prompt.md"
   "scripts/README.md"
   "scripts/redact.mjs"
   "scripts/node-json-reporter.mjs"
@@ -139,6 +140,8 @@ FILES=(
   "scripts/render-report.mjs"
   "scripts/validate-artifacts.mjs"
   "scripts/safety-preflight.mjs"
+  "scripts/mcp_server.mjs"
+  "scripts/bluapi_cli.py"
 )
 
 get_targets() {
@@ -149,25 +152,27 @@ get_targets() {
 
   local targets=()
   if [[ "$SCOPE" == "project" ]]; then
-    [[ "$AGENT" == "all" || "$AGENT" == "codex" ]] && targets+=(".codex/skills/bluapi")
-    [[ "$AGENT" == "all" || "$AGENT" == "claude" ]] && targets+=(".claude/skills/bluapi")
-    [[ "$AGENT" == "all" || "$AGENT" == "antigravity" ]] && targets+=(".agent/skills/bluapi")
-    [[ "$AGENT" == "all" || "$AGENT" == "opencode" ]] && targets+=(".opencode/skills/bluapi")
-    [[ "$AGENT" == "all" || "$AGENT" == "cursor" ]] && targets+=(".cursor/skills/bluapi")
-    [[ "$AGENT" == "all" || "$AGENT" == "windsurf" ]] && targets+=(".windsurf/skills/bluapi")
-    [[ "$AGENT" == "all" || "$AGENT" == "copilot" ]] && targets+=(".github/skills/bluapi")
-    [[ "$AGENT" == "all" || "$AGENT" == "cline" ]] && targets+=(".cline/skills/bluapi")
-    [[ "$AGENT" == "all" || "$AGENT" == "universal" ]] && targets+=(".agents/skills/bluapi")
+    [[ "$AGENT" == "all" || "$AGENT" == "every" || "$AGENT" == "codex" ]] && targets+=(".codex/skills/bluapi")
+    [[ "$AGENT" == "all" || "$AGENT" == "every" || "$AGENT" == "claude" ]] && targets+=(".claude/skills/bluapi")
+    [[ "$AGENT" == "all" || "$AGENT" == "every" || "$AGENT" == "antigravity" ]] && targets+=(".agent/skills/bluapi")
+    [[ "$AGENT" == "all" || "$AGENT" == "every" || "$AGENT" == "opencode" ]] && targets+=(".opencode/skills/bluapi")
+    [[ "$AGENT" == "all" || "$AGENT" == "every" || "$AGENT" == "cursor" ]] && targets+=(".cursor/skills/bluapi")
+    [[ "$AGENT" == "all" || "$AGENT" == "every" || "$AGENT" == "windsurf" ]] && targets+=(".windsurf/skills/bluapi")
+    [[ "$AGENT" == "all" || "$AGENT" == "every" || "$AGENT" == "copilot" ]] && targets+=(".github/skills/bluapi")
+    [[ "$AGENT" == "all" || "$AGENT" == "every" || "$AGENT" == "cline" ]] && targets+=(".cline/skills/bluapi")
+    [[ "$AGENT" == "all" || "$AGENT" == "every" || "$AGENT" == "gemini" ]] && targets+=(".gemini/skills/bluapi")
+    [[ "$AGENT" == "all" || "$AGENT" == "every" || "$AGENT" == "universal" ]] && targets+=(".agents/skills/bluapi")
   else
-    [[ "$AGENT" == "all" || "$AGENT" == "codex" ]] && targets+=("$HOME/.codex/skills/bluapi")
-    [[ "$AGENT" == "all" || "$AGENT" == "claude" ]] && targets+=("$HOME/.claude/skills/bluapi")
-    [[ "$AGENT" == "all" || "$AGENT" == "antigravity" ]] && targets+=("$HOME/.gemini/antigravity/skills/bluapi")
-    [[ "$AGENT" == "all" || "$AGENT" == "opencode" ]] && targets+=("$HOME/.config/opencode/skills/bluapi")
-    [[ "$AGENT" == "all" || "$AGENT" == "cursor" ]] && targets+=("$HOME/.cursor/skills/bluapi")
-    [[ "$AGENT" == "all" || "$AGENT" == "windsurf" ]] && targets+=("$HOME/.codeium/windsurf/skills/bluapi")
-    [[ "$AGENT" == "all" || "$AGENT" == "copilot" ]] && targets+=("$HOME/.copilot/skills/bluapi")
-    [[ "$AGENT" == "all" || "$AGENT" == "cline" ]] && targets+=("$HOME/.cline/skills/bluapi")
-    [[ "$AGENT" == "all" || "$AGENT" == "universal" ]] && targets+=("$HOME/.agents/skills/bluapi")
+    [[ "$AGENT" == "all" || "$AGENT" == "every" || "$AGENT" == "codex" ]] && targets+=("$HOME/.codex/skills/bluapi")
+    [[ "$AGENT" == "all" || "$AGENT" == "every" || "$AGENT" == "claude" ]] && targets+=("$HOME/.claude/skills/bluapi")
+    [[ "$AGENT" == "all" || "$AGENT" == "every" || "$AGENT" == "antigravity" ]] && targets+=("$HOME/.gemini/antigravity/skills/bluapi")
+    [[ "$AGENT" == "all" || "$AGENT" == "every" || "$AGENT" == "opencode" ]] && targets+=("$HOME/.config/opencode/skills/bluapi")
+    [[ "$AGENT" == "all" || "$AGENT" == "every" || "$AGENT" == "cursor" ]] && targets+=("$HOME/.cursor/skills/bluapi")
+    [[ "$AGENT" == "all" || "$AGENT" == "every" || "$AGENT" == "windsurf" ]] && targets+=("$HOME/.codeium/windsurf/skills/bluapi")
+    [[ "$AGENT" == "all" || "$AGENT" == "every" || "$AGENT" == "copilot" ]] && targets+=("$HOME/.copilot/skills/bluapi")
+    [[ "$AGENT" == "all" || "$AGENT" == "every" || "$AGENT" == "cline" ]] && targets+=("$HOME/.cline/skills/bluapi")
+    [[ "$AGENT" == "all" || "$AGENT" == "every" || "$AGENT" == "gemini" ]] && targets+=("$HOME/.gemini/skills/bluapi")
+    [[ "$AGENT" == "all" || "$AGENT" == "every" || "$AGENT" == "universal" ]] && targets+=("$HOME/.agents/skills/bluapi")
   fi
   printf '%s\n' "${targets[@]}"
 }
@@ -320,7 +325,17 @@ remove_bluapi_block_in_place() {
     !skip { print }
   ' "$file" > "$tmp_file"
 
-  if [[ "$had_created_marker" == true ]] && [[ -z "$(tr -d '[:space:]' < "$tmp_file")" ]]; then
+  if [[ "$file" == *bluapi.mdc ]]; then
+    local no_fm
+    no_fm="$(mktemp)"
+    awk 'NR==1 && /^---$/ { fm=1; next } fm && /^---$/ { fm=0; next } !fm { print }' "$tmp_file" > "$no_fm"
+    if [[ "$had_created_marker" == true ]] && [[ -z "$(tr -d '[:space:]' < "$no_fm")" ]]; then
+      rm -f "$no_fm" "$tmp_file" "$file"
+      echo "  [ok] removed installer-created $file"
+      return 0
+    fi
+    rm -f "$no_fm"
+  elif [[ "$had_created_marker" == true ]] && [[ -z "$(tr -d '[:space:]' < "$tmp_file")" ]]; then
     rm -f "$tmp_file" "$file"
     echo "  [ok] removed installer-created $file"
     return 0
@@ -335,6 +350,7 @@ remove_bluapi_block_in_place() {
 sync_instruction_file() {
   local file="$1"
   local paths_text="$2"
+  local frontmatter="${3:-}"
 
   if [[ -z "$paths_text" ]]; then
     remove_bluapi_block_in_place "$file"
@@ -377,20 +393,20 @@ EOF
     fi
   else
     mkdir -p "$(dirname "$file")"
-    printf '%s\n' "$block" > "$file"
+    printf '%s%s\n' "$frontmatter" "$block" > "$file"
   fi
   echo "  [ok] synced $file"
 }
 
 collect_installed_agents_md_paths() {
   local items=()
-  [[ -f ".codex/skills/bluapi/SKILL.md" ]] && items+=("\`.codex/skills/bluapi/SKILL.md\`")
-  [[ -f ".agent/skills/bluapi/SKILL.md" ]] && items+=("\`.agent/skills/bluapi/SKILL.md\`")
-  [[ -f ".opencode/skills/bluapi/SKILL.md" ]] && items+=("\`.opencode/skills/bluapi/SKILL.md\`")
-  [[ -f ".cursor/skills/bluapi/SKILL.md" ]] && items+=("\`.cursor/skills/bluapi/SKILL.md\`")
-  [[ -f ".windsurf/skills/bluapi/SKILL.md" ]] && items+=("\`.windsurf/skills/bluapi/SKILL.md\`")
-  [[ -f ".cline/skills/bluapi/SKILL.md" ]] && items+=("\`.cline/skills/bluapi/SKILL.md\`")
-  [[ -f ".agents/skills/bluapi/SKILL.md" ]] && items+=("\`.agents/skills/bluapi/SKILL.md\`")
+  if [[ -f ".codex/skills/bluapi/SKILL.md" ]]; then items+=("\`.codex/skills/bluapi/SKILL.md\`"); fi
+  if [[ -f ".agent/skills/bluapi/SKILL.md" ]]; then items+=("\`.agent/skills/bluapi/SKILL.md\`"); fi
+  if [[ -f ".opencode/skills/bluapi/SKILL.md" ]]; then items+=("\`.opencode/skills/bluapi/SKILL.md\`"); fi
+  if [[ -f ".cursor/skills/bluapi/SKILL.md" ]]; then items+=("\`.cursor/skills/bluapi/SKILL.md\`"); fi
+  if [[ -f ".windsurf/skills/bluapi/SKILL.md" ]]; then items+=("\`.windsurf/skills/bluapi/SKILL.md\`"); fi
+  if [[ -f ".cline/skills/bluapi/SKILL.md" ]]; then items+=("\`.cline/skills/bluapi/SKILL.md\`"); fi
+  if [[ -f ".agents/skills/bluapi/SKILL.md" ]]; then items+=("\`.agents/skills/bluapi/SKILL.md\`"); fi
 
   local out=""
   local item
@@ -404,31 +420,60 @@ collect_installed_agents_md_paths() {
   echo "$out"
 }
 
-collect_installed_claude_md_paths() {
-  if [[ -f ".claude/skills/bluapi/SKILL.md" ]]; then
-    echo "\`.claude/skills/bluapi/SKILL.md\`"
-  fi
-}
-
-collect_installed_copilot_md_paths() {
-  if [[ -f ".github/skills/bluapi/SKILL.md" ]]; then
-    echo "\`.github/skills/bluapi/SKILL.md\`"
-  fi
-}
-
 sync_project_instruction_files() {
-  AGENTS_PATHS="$(collect_installed_agents_md_paths)"
-  CLAUDE_PATHS="$(collect_installed_claude_md_paths)"
-  COPILOT_PATHS="$(collect_installed_copilot_md_paths)"
-  if [[ -n "$AGENTS_PATHS" || -f "AGENTS.md" ]]; then
-    sync_instruction_file "AGENTS.md" "$AGENTS_PATHS"
+  local cursor_header=$'---\ndescription: bluapi API discovery, cross-check & testing rules\nglobs:\nalwaysApply: true\n---\n\n'
+  local agents_paths claude_paths copilot_paths cursor_paths windsurf_paths cline_paths gemini_paths
+
+  agents_paths="$(collect_installed_agents_md_paths)"
+  claude_paths=""; if [[ -f ".claude/skills/bluapi/SKILL.md" ]]; then claude_paths='`.claude/skills/bluapi/SKILL.md`'; fi
+  copilot_paths=""; if [[ -f ".github/skills/bluapi/SKILL.md" ]]; then copilot_paths='`.github/skills/bluapi/SKILL.md`'; fi
+
+  cursor_paths=""
+  if [[ -f ".cursor/skills/bluapi/SKILL.md" ]]; then
+    cursor_paths='`.cursor/skills/bluapi/SKILL.md`'
+  elif [[ "$UNINSTALL" != true && "$AGENT" == "every" ]]; then
+    cursor_paths='`.agents/skills/bluapi/SKILL.md`'
   fi
-  if [[ -n "$CLAUDE_PATHS" || -f "CLAUDE.md" ]]; then
-    sync_instruction_file "CLAUDE.md" "$CLAUDE_PATHS"
+
+  windsurf_paths=""
+  if [[ -f ".windsurf/skills/bluapi/SKILL.md" ]]; then
+    windsurf_paths='`.windsurf/skills/bluapi/SKILL.md`'
+  elif [[ "$UNINSTALL" != true && "$AGENT" == "every" ]]; then
+    windsurf_paths='`.agents/skills/bluapi/SKILL.md`'
   fi
-  if [[ -n "$COPILOT_PATHS" || -f ".github/copilot-instructions.md" ]]; then
-    sync_instruction_file ".github/copilot-instructions.md" "$COPILOT_PATHS"
+
+  cline_paths=""
+  if [[ -f ".cline/skills/bluapi/SKILL.md" ]]; then
+    cline_paths='`.cline/skills/bluapi/SKILL.md`'
+  elif [[ "$UNINSTALL" != true && "$AGENT" == "every" ]]; then
+    cline_paths='`.agents/skills/bluapi/SKILL.md`'
   fi
+
+  gemini_paths=""
+  if [[ -f ".gemini/skills/bluapi/SKILL.md" ]]; then
+    gemini_paths='`.gemini/skills/bluapi/SKILL.md`'
+  elif [[ "$UNINSTALL" != true && "$AGENT" == "every" ]]; then
+    gemini_paths='`.agents/skills/bluapi/SKILL.md`'
+  fi
+
+  if [[ "$UNINSTALL" == true ]]; then
+    sync_instruction_file "AGENTS.md" "$agents_paths"
+    sync_instruction_file "CLAUDE.md" "$claude_paths"
+    sync_instruction_file ".github/copilot-instructions.md" "$copilot_paths"
+    sync_instruction_file ".cursor/rules/bluapi.mdc" "$cursor_paths"
+    sync_instruction_file ".windsurfrules" "$windsurf_paths"
+    sync_instruction_file ".clinerules" "$cline_paths"
+    sync_instruction_file "GEMINI.md" "$gemini_paths"
+    return 0
+  fi
+
+  if [[ -n "$agents_paths" || -f "AGENTS.md" ]]; then sync_instruction_file "AGENTS.md" "$agents_paths"; fi
+  if [[ -n "$claude_paths" || -f "CLAUDE.md" ]]; then sync_instruction_file "CLAUDE.md" "$claude_paths"; fi
+  if [[ -n "$copilot_paths" || -f ".github/copilot-instructions.md" ]]; then sync_instruction_file ".github/copilot-instructions.md" "$copilot_paths"; fi
+  if [[ -n "$cursor_paths" || -f ".cursor/rules/bluapi.mdc" ]]; then sync_instruction_file ".cursor/rules/bluapi.mdc" "$cursor_paths" "$cursor_header"; fi
+  if [[ -n "$windsurf_paths" || -f ".windsurfrules" ]]; then sync_instruction_file ".windsurfrules" "$windsurf_paths"; fi
+  if [[ -n "$cline_paths" || -f ".clinerules" ]]; then sync_instruction_file ".clinerules" "$cline_paths"; fi
+  if [[ -n "$gemini_paths" || -f "GEMINI.md" ]]; then sync_instruction_file "GEMINI.md" "$gemini_paths"; fi
 }
 
 if [[ "$UNINSTALL" == true ]]; then

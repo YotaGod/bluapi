@@ -88,14 +88,19 @@ jobs:
           grep -qF '# User Rules' AGENTS.md
           ! grep -qF '<!-- bluapi:start -->' AGENTS.md
 
-          # 6b. Vibe-coder presets: cursor + copilot sync & uninstall
+          # 6b. Vibe-coder presets: cursor + copilot + cline + gemini sync & uninstall
           "$INST" --scope project --agent cursor
           "$INST" --scope project --agent copilot
+          "$INST" --scope project --agent cline
+          "$INST" --scope project --agent gemini
           grep -qF '`.cursor/skills/bluapi/SKILL.md`' AGENTS.md
+          grep -qF '`.cline/skills/bluapi/SKILL.md`' AGENTS.md
+          grep -qF '`.cursor/skills/bluapi/SKILL.md`' .cursor/rules/bluapi.mdc
           grep -qF '`.github/skills/bluapi/SKILL.md`' .github/copilot-instructions.md
-          "$INST" --scope project --agent cursor --uninstall
-          "$INST" --scope project --agent copilot --uninstall
-          test ! -e .github/copilot-instructions.md
+          grep -qF '`.cline/skills/bluapi/SKILL.md`' .clinerules
+          grep -qF '`.gemini/skills/bluapi/SKILL.md`' GEMINI.md
+          "$INST" --scope project --agent every --uninstall
+          test ! -e AGENTS.md && test ! -e .github/copilot-instructions.md && test ! -e .cursor/rules/bluapi.mdc && test ! -e .clinerules && test ! -e GEMINI.md
 
           # 7. Remote mode via local HTTP server & failed remote rollback
           python3 -m http.server 18923 --directory "$GITHUB_WORKSPACE" >/dev/null 2>&1 &
@@ -103,7 +108,7 @@ jobs:
           sleep 1
           BLUAPI_FORCE_REMOTE=1 BLUAPI_RAW_BASE="http://127.0.0.1:18923" \
             "$INST" --target "$WORKDIR/remote-ok"
-          [[ -f "$WORKDIR/remote-ok/SKILL.md" && -f "$WORKDIR/remote-ok/scripts/redact.mjs" && -f "$WORKDIR/remote-ok/scripts/render-report.mjs" && -f "$WORKDIR/remote-ok/scripts/node-json-reporter.mjs" && -f "$WORKDIR/remote-ok/scripts/safety-preflight.mjs" ]]
+          [[ -f "$WORKDIR/remote-ok/SKILL.md" && -f "$WORKDIR/remote-ok/scripts/redact.mjs" && -f "$WORKDIR/remote-ok/scripts/render-report.mjs" && -f "$WORKDIR/remote-ok/scripts/node-json-reporter.mjs" && -f "$WORKDIR/remote-ok/scripts/safety-preflight.mjs" && -f "$WORKDIR/remote-ok/scripts/bluapi_cli.py" && -f "$WORKDIR/remote-ok/scripts/mcp_server.mjs" ]]
           kill "$SERVER_PID" >/dev/null 2>&1 || true
           SERVER_PID=""
 
@@ -172,18 +177,25 @@ jobs:
               throw "Expected both agents with single backticks and ', '"
             }
 
-            # 4b. Vibe-coder presets: cursor + copilot sync & uninstall
+            # 4b. Vibe-coder presets: cursor + copilot + cline + gemini sync & uninstall
             & $Installer -Scope project -Agent cursor
             & $Installer -Scope project -Agent copilot
+            & $Installer -Scope project -Agent cline
+            & $Installer -Scope project -Agent gemini
             $copilotText = [System.IO.File]::ReadAllText((Join-Path $WorkDir ".github\copilot-instructions.md"))
             if ($copilotText -notmatch [regex]::Escape('`.github/skills/bluapi/SKILL.md`')) {
               throw "Expected copilot-instructions.md sync"
             }
-            & $Installer -Scope project -Agent cursor -Uninstall
-            & $Installer -Scope project -Agent copilot -Uninstall
+            $cursorText = [System.IO.File]::ReadAllText((Join-Path $WorkDir ".cursor\rules\bluapi.mdc"))
+            if ($cursorText -notmatch [regex]::Escape('`.cursor/skills/bluapi/SKILL.md`')) { throw "Expected bluapi.mdc sync" }
+            $geminiText = [System.IO.File]::ReadAllText((Join-Path $WorkDir "GEMINI.md"))
+            if ($geminiText -notmatch [regex]::Escape('`.gemini/skills/bluapi/SKILL.md`')) { throw "Expected GEMINI.md sync" }
+            & $Installer -Scope project -Agent every -Uninstall
             if (Test-Path (Join-Path $WorkDir ".github\copilot-instructions.md")) {
               throw "Expected installer-created copilot-instructions.md to be removed"
             }
+            if (Test-Path (Join-Path $WorkDir ".cursor\rules\bluapi.mdc")) { throw "Expected bluapi.mdc to be removed" }
+            if (Test-Path (Join-Path $WorkDir "GEMINI.md")) { throw "Expected GEMINI.md to be removed" }
 
             # 5. Remote mode via local HTTP server & failed remote rollback
             $srv = Start-Process -FilePath "python" -ArgumentList "-m", "http.server", "18925", "--directory", $env:GITHUB_WORKSPACE -PassThru -WindowStyle Hidden

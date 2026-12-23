@@ -35,7 +35,7 @@ blu-result/bluapi/api-inventory.md
 - **Execution Mode:** <discovery-only | crosscheck-only | generate-only | full-run>
 - **Inventory Status:** <Draft | Cross-Checked | Finalized>
 - **Scope:** <Full Backend | prefix/module scope>
-- **Framework:** <Express.js | NestJS | Next.js | tRPC | Supabase | SvelteKit | Nuxt | FastAPI | Flask | Django | Laravel | Rails | Go | Rust | Spring | ASP.NET | GraphQL>
+- **Framework:** <Express.js | NestJS | Next.js | tRPC | Supabase | SvelteKit | Nuxt | FastAPI | Flask | Django | Laravel | Rails | Go | Rust | Spring | ASP.NET | Dart Frog | Phoenix | Deno | GraphQL>
 - **Expected Base URL / Port:** <http://127.0.0.1:3000> (`<file:line>` or `"unverified"`)
 - **Start Command:** `<command>` (`<file:line>` or `"unverified"`)
 - **Required Environment Variables:** `<only env vars actually read in source>` (`<file:line>` or `"None"`)

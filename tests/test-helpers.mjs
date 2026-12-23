@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { redactSecrets, isSensitiveKeyName } from '../skills/bluapi/scripts/redact.mjs';
 import {
   normalizeRunnerResults,
@@ -531,4 +532,35 @@ test('generateArtifactsFromConfig produces validated inventory & numbered report
   } finally {
     fs.rmSync(workDir, { recursive: true, force: true });
   }
+});
+
+test('normalizeRunnerResults adapts dart test JSON and mcp_server responds to initialize/tools/list', () => {
+  const dartJson = [
+    JSON.stringify({ type: 'testStart', test: { id: 1, name: 'loading', url: null } }),
+    JSON.stringify({ type: 'testDone', testID: 1, result: 'success', skipped: false, hidden: true }),
+    JSON.stringify({ type: 'testStart', test: { id: 2, name: 'T-501 GET /api/notes 401', url: 'test/api_test.dart' } }),
+    JSON.stringify({ type: 'testDone', testID: 2, result: 'success', skipped: false, hidden: false }),
+    JSON.stringify({ type: 'testStart', test: { id: 3, name: 'T-502 POST /api/notes 400', url: 'test/api_test.dart' } }),
+    JSON.stringify({ type: 'error', testID: 3, error: 'Expected 400 got 201' }),
+    JSON.stringify({ type: 'testDone', testID: 3, result: 'failure', skipped: false, hidden: false }),
+    JSON.stringify({ type: 'testStart', test: { id: 4, name: 'T-503 skip', url: 'test/api_test.dart' } }),
+    JSON.stringify({ type: 'testDone', testID: 4, result: 'success', skipped: true, hidden: false }),
+  ].join('\n');
+  const dartRes = Object.fromEntries(normalizeRunnerResults(dartJson, { framework: 'dart' }).map((r) => [r.id, r]));
+  assert.equal(dartRes['T-501'].status, 'PASS');
+  assert.equal(dartRes['T-502'].status, 'FAIL');
+  assert.match(dartRes['T-502'].message, /Expected 400 got 201/);
+  assert.equal(dartRes['T-503'].status, 'SKIP');
+
+  const mcpRes = spawnSync(
+    process.execPath,
+    [path.resolve(import.meta.dirname, '..', 'skills', 'bluapi', 'scripts', 'mcp_server.mjs')],
+    {
+      input: `${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize' })}\n${JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list' })}\n`,
+      encoding: 'utf8',
+    }
+  );
+  assert.equal(mcpRes.status, 0, `mcp_server.mjs failed: ${mcpRes.stderr}`);
+  assert.match(mcpRes.stdout, /bluapi-mcp/);
+  assert.match(mcpRes.stdout, /bluapi_generate_report/);
 });

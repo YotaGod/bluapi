@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Static QA validation for bluapi v3.6.0 (frontmatter, references, scripts, templates, installers, modes, and fixtures)."""
+"""Static QA validation for bluapi v3.7.0 (frontmatter, references, scripts, templates, installers, modes, and fixtures)."""
 
 from pathlib import Path
 import re
@@ -84,10 +84,15 @@ def validate_skill_and_references() -> list[str]:
             errors.append(f"Empty reference file: {ref.relative_to(ROOT)}")
 
     scripts_dir = SKILL_DIR / "scripts"
-    for req_script in ("README.md", "redact.mjs", "node-json-reporter.mjs", "runner-results.mjs", "aggregate-report.mjs", "render-report.mjs", "validate-artifacts.mjs", "safety-preflight.mjs"):
+    for req_script in ("README.md", "redact.mjs", "node-json-reporter.mjs", "runner-results.mjs", "aggregate-report.mjs", "render-report.mjs", "validate-artifacts.mjs", "safety-preflight.mjs", "mcp_server.mjs", "bluapi_cli.py"):
         sp = scripts_dir / req_script
         if not sp.exists() or sp.stat().st_size == 0:
             errors.append(f"Missing or empty skill helper script: {sp.relative_to(ROOT)}")
+
+    if not (SKILL_DIR / "references" / "zero-cli-prompt.md").exists():
+        errors.append("Missing skills/bluapi/references/zero-cli-prompt.md")
+    if not (ROOT / "docs" / "copy-paste-prompt.md").exists():
+        errors.append("Missing docs/copy-paste-prompt.md")
 
     patterns_headings = re.findall(r"^## (\d+)\.\s+", (SKILL_DIR / "references" / "api-test-patterns.md").read_text(encoding="utf-8"), re.MULTILINE)
     if len(patterns_headings) != len(set(patterns_headings)):
