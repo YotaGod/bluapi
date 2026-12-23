@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Static QA validation for bluapi v3.4.0 (frontmatter, references, scripts, templates, installers, modes, and fixtures)."""
+"""Static QA validation for bluapi v3.5.0 (frontmatter, references, scripts, templates, installers, modes, and fixtures)."""
 
 from pathlib import Path
 import re
@@ -84,10 +84,14 @@ def validate_skill_and_references() -> list[str]:
             errors.append(f"Empty reference file: {ref.relative_to(ROOT)}")
 
     scripts_dir = SKILL_DIR / "scripts"
-    for req_script in ("README.md", "redact.mjs", "runner-results.mjs", "aggregate-report.mjs", "validate-artifacts.mjs", "safety-preflight.mjs"):
+    for req_script in ("README.md", "redact.mjs", "node-json-reporter.mjs", "runner-results.mjs", "aggregate-report.mjs", "render-report.mjs", "validate-artifacts.mjs", "safety-preflight.mjs"):
         sp = scripts_dir / req_script
         if not sp.exists() or sp.stat().st_size == 0:
             errors.append(f"Missing or empty skill helper script: {sp.relative_to(ROOT)}")
+
+    patterns_headings = re.findall(r"^## (\d+)\.\s+", (SKILL_DIR / "references" / "api-test-patterns.md").read_text(encoding="utf-8"), re.MULTILINE)
+    if len(patterns_headings) != len(set(patterns_headings)):
+        errors.append(f"Duplicate numbered headings in api-test-patterns.md: {patterns_headings}")
 
     for forbidden in ("page.goto(", "browser_subagent", "maestro test"):
         if forbidden in text.lower():
@@ -256,9 +260,19 @@ def validate_fixture_inventory() -> list[str]:
     ep3_match = re.search(r"\| \\`EP-003\\` \|[^\n]+", demo_text)
     if not ep3_match or "200 isolation:" not in ep3_match.group(0):
         errors.append("run-demo.mjs EP-003 matrix row must place T-018 in Other as '200 isolation', not 403")
-    for req_token in ("requiredTestIds", "No Tests Collected", "safeFence", "safeInline", "todoTestIds", "STATIC_UNVERIFIED_ITEMS.length", "SKIP (explicit skip; not executed; prevents PASS)", "SKIP (TODO; not executed; prevents PASS)", "unverified (missing from runner output; prevents PASS)", "Required Tests Executed", "Required Tests Passed", "Unmapped Tests Passed", "Unmapped Tests Failed", "Unmapped Tests Skipped", "Observed (not accepted)", "&lt;", "&gt;", "&amp;", "skipTestIds", "normalizeRunnerResults", "indexRunnerResults", "aggregateReport", "validateArtifacts", "checkTargetSafety"):
+    for req_token in ("requiredTestIds", "No Tests Collected", "todoTestIds", "STATIC_UNVERIFIED_ITEMS.length", "skipTestIds", "normalizeRunnerResults", "indexRunnerResults", "aggregateReport", "renderInventory", "renderReport", "nextReportInfo", "computeRegressionDelta", "validateArtifacts", "checkTargetSafety"):
         if req_token not in demo_text:
-            errors.append(f"run-demo.mjs missing required v3.4.0 invariant: {req_token}")
+            errors.append(f"run-demo.mjs missing required v3.5.0 invariant: {req_token}")
+
+    render_text = (SKILL_DIR / "scripts" / "render-report.mjs").read_text(encoding="utf-8")
+    for req_token in ("safeFence", "safeInline", "SKIP (explicit skip; not executed; prevents PASS)", "SKIP (TODO; not executed; prevents PASS)", "unverified (missing from runner output; prevents PASS)", "Required Tests Executed", "Required Tests Passed", "Unmapped Tests Passed", "Unmapped Tests Failed", "Unmapped Tests Skipped", "Observed (not accepted)", "&lt;", "&gt;", "&amp;"):
+        if req_token not in render_text:
+            errors.append(f"skills/bluapi/scripts/render-report.mjs missing required invariant: {req_token}")
+
+    gql_dir = ROOT / "tests" / "fixtures" / "graphql-openapi-sample"
+    for req_gql in ("openapi.json", "src/server.mjs", "tests/api/graphql-openapi.api.test.mjs", "run-fixture.mjs"):
+        if not (gql_dir / req_gql).exists():
+            errors.append(f"Missing GraphQL/OpenAPI fixture file: {req_gql}")
 
     agg_text = (SKILL_DIR / "scripts" / "aggregate-report.mjs").read_text(encoding="utf-8")
     for req_token in ("fullyVerified < endpoints.length", "normalizedUnmapped.length > 0", "All Tests Skipped", "No Required Tests Executed", "observedNote"):
@@ -275,10 +289,13 @@ def validate_fixture_inventory() -> list[str]:
         if req_token not in redact_text:
             errors.append(f"skills/bluapi/scripts/redact.mjs missing required redaction helper: {req_token}")
 
-    reporter_text = (FIXTURE_DIR / "json-reporter.mjs").read_text(encoding="utf-8")
+    reporter_text = (SKILL_DIR / "scripts" / "node-json-reporter.mjs").read_text(encoding="utf-8")
     for req_token in ("details?.type === 'suite'", "kind: 'test'"):
         if req_token not in reporter_text:
-            errors.append(f"json-reporter.mjs missing required suite filter: {req_token}")
+            errors.append(f"skills/bluapi/scripts/node-json-reporter.mjs missing required suite filter: {req_token}")
+    wrapper_text = (FIXTURE_DIR / "json-reporter.mjs").read_text(encoding="utf-8")
+    if "node-json-reporter.mjs" not in wrapper_text:
+        errors.append("express-sample/json-reporter.mjs must re-export skills/bluapi/scripts/node-json-reporter.mjs")
     if not (FIXTURE_DIR / "test-redaction.mjs").exists() or not (FIXTURE_DIR / "test-reporter.mjs").exists() or not (ROOT / "tests" / "test-helpers.mjs").exists():
         errors.append("Missing test-redaction.mjs, test-reporter.mjs, or tests/test-helpers.mjs")
     return errors

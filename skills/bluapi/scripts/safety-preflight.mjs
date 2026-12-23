@@ -8,6 +8,29 @@ const DB_ENV_KEYS = [
   'DATABASE_HOST', 'DB_HOST', 'PGHOST', 'MYSQL_HOST', 'MONGO_HOST', 'REDIS_HOST',
 ];
 const PROD_ENV_FILES = ['.env.production', '.env.prod'];
+const INSPECTABLE_ENV_FILES = ['.env', '.env.local', '.env.development', '.env.staging', '.env.test'];
+
+function readEnvFileKeyValues(filePath) {
+  const parsed = {};
+  if (!fs.existsSync(filePath)) return parsed;
+  const content = fs.readFileSync(filePath, 'utf-8');
+  for (const rawLine of content.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith('#')) continue;
+    const cleaned = line.startsWith('export ') ? line.slice(7).trim() : line;
+    const eqIdx = cleaned.indexOf('=');
+    if (eqIdx <= 0) continue;
+    const key = cleaned.slice(0, eqIdx).trim();
+    let val = cleaned.slice(eqIdx + 1).trim();
+    if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+      val = val.slice(1, -1);
+    } else {
+      val = val.replace(/\s+#.*$/, '').trim();
+    }
+    parsed[key] = val;
+  }
+  return parsed;
+}
 
 function bareHostname(hostname) {
   return String(hostname || '').trim().toLowerCase().replace(/^\[|\]$/g, '');
@@ -79,26 +102,38 @@ export function checkTargetSafety({
     reasons.push(`public/non-local target '${host}' requires explicit user opt-in (allowRemote)`);
   }
 
-  const productionIndicators = [];
-  for (const key of PROD_ENV_KEYS) {
-    const value = String(env[key] ?? '').trim().toLowerCase();
-    if (value === 'production' || value === 'prod') {
-      productionIndicators.push(`${key}=${env[key]}`);
+  const collectIndicators = (sourceEnv, sourceLabel = '') => {
+    const prefix = sourceLabel ? `${sourceLabel}: ` : '';
+    for (const key of PROD_ENV_KEYS) {
+      const rawVal = sourceEnv[key];
+      const value = String(rawVal ?? '').trim().toLowerCase();
+      if (value === 'production' || value === 'prod') {
+        productionIndicators.push(`${prefix}${key}=${rawVal}`);
+      }
     }
-  }
+    for (const key of DB_ENV_KEYS) {
+      const value = sourceEnv[key];
+      if (!value) continue;
+      const dbHost = extractHostFromDbValue(value);
+      if (dbHost && !isLoopbackOrPrivateHost(dbHost)) {
+        productionIndicators.push(`${prefix}${key} points to non-local host '${dbHost}'`);
+      }
+    }
+  };
 
-  for (const key of DB_ENV_KEYS) {
-    const value = env[key];
-    if (!value) continue;
-    const dbHost = extractHostFromDbValue(value);
-    if (dbHost && !isLoopbackOrPrivateHost(dbHost)) {
-      productionIndicators.push(`${key} points to non-local host '${dbHost}'`);
-    }
-  }
+  const productionIndicators = [];
+  collectIndicators(env);
 
   for (const file of PROD_ENV_FILES) {
     if (fs.existsSync(path.join(cwd, file))) {
       productionIndicators.push(`production env file present: ${file}`);
+    }
+  }
+
+  for (const file of INSPECTABLE_ENV_FILES) {
+    const fullPath = path.join(cwd, file);
+    if (fs.existsSync(fullPath)) {
+      collectIndicators(readEnvFileKeyValues(fullPath), file);
     }
   }
 

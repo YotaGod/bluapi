@@ -5,6 +5,22 @@ All notable changes to `bluapi` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.5.0] - 2026-12-23
+
+### Added
+- **Reusable Skill Reporter & Renderer (`skills/bluapi/scripts/`):**
+  - `node-json-reporter.mjs`: Official zero-dependency Node `--test` reporter distributed directly with the skill (`tests/fixtures/express-sample/json-reporter.mjs` now re-exports it without duplication).
+  - `render-report.mjs`: Shared Markdown renderer (`renderInventory`, `renderReport`, `nextReportInfo`, `computeRegressionDelta`, `safeFence`, `safeInline`) eliminating 400+ lines of duplicate template formatting in fixtures and agent runs.
+- **GraphQL + OpenAPI E2E Fixture (`tests/fixtures/graphql-openapi-sample/`):** Added a zero-dependency live GraphQL + OpenAPI + rate-limit (`429`) fixture verified end-to-end via `node-json-reporter.mjs`, `aggregateReport`, `renderInventory`, `renderReport`, and `validateArtifacts`.
+
+### Changed
+- **`.env` Safety Preflight (`skills/bluapi/scripts/safety-preflight.mjs`):** `checkTargetSafety()` now inspects `.env`, `.env.local`, `.env.development`, `.env.staging`, and `.env.test` for `NODE_ENV=production` or remote `DATABASE_URL` hosts in addition to `process.env` and `.env.production`.
+- **Portability & Scale Guidance (`SKILL.md`, `scripts/README.md`, `discovery-rules.md`, `api-test-patterns.md`):**
+  - Clarified `<installed-skill>/scripts/...` usage vs keeping generated project tests in `tests/api/` self-contained for CI/team portability.
+  - Added large-backend (`>30` endpoints) module batching guidance in `SKILL.md` and `discovery-rules.md`.
+  - Fixed duplicate `## 5.` heading numbering, added a complete Vitest + `supertest` snippet, and aligned `assertNoSensitiveFields` in `api-test-patterns.md`; removed unused `assertNoPasswordLeak` in `express-sample`.
+- **Installers & CI (`scripts/install.*`, `tests/validate.py`, `.github/workflows/validate.yml`):** Updated `FILES`/`$Files` to install `node-json-reporter.mjs` and `render-report.mjs`, added duplicate-heading checks, `.env` preflight unit tests, and live GraphQL + OpenAPI fixture CI validation.
+
 ## [3.4.0] - 2026-12-23
 
 ### Added

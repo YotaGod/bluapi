@@ -1,33 +1,45 @@
 # bluapi deterministic helpers
 
-Zero-dependency **Node.js ESM** helpers (verified on Node 22 and Node 26). They are installed together with the skill and are the single source of truth for log redaction, runner result normalization, report aggregation, artifact validation, and target-safety preflight.
+Zero-dependency **Node.js ESM** helpers (verified on Node 22 and Node 26). They are installed together with the skill and are the single source of truth for log redaction, runner reporting, result normalization, report/inventory rendering, artifact validation, and target-safety preflight.
 
-| Module | Exports | Purpose |
+| Module | Exports / Role | Purpose |
 |---|---|---|
 | `redact.mjs` | `redactSecrets`, `isSensitiveKeyName` | Redact auth headers, cookies, JSON (raw/escaped/single-quoted/dotted/spaced keys), URL credentials, JWTs, AWS/OpenAI/GitHub keys, PEM private keys, and sensitive keys such as `refresh_token`, `id_token`, `client_secret`, and `set-cookie`. |
+| `node-json-reporter.mjs` | Node `--test` custom reporter | Emits deterministic `{ results: [...] }` JSON for `node --test`, filtering `suite` containers and preserving `TODO`/`SKIP` flags and assertion `expected`/`actual`. |
 | `runner-results.mjs` | `normalizeRunnerResults`, `indexRunnerResults`, `extractTestId` | Normalize Node test JSON envelope, Playwright JSON, Jest/Vitest JSON, pytest/PHPUnit JUnit XML, and `go test -json` into `{ id, name, kind: "test", status, flags, raw }`; drop suite containers, map framework skip/todo/xfail/xpass/incomplete statuses, separate unmapped tests, and reject duplicate `T-xxx`. |
 | `aggregate-report.mjs` | `aggregateReport`, `blockerReason` | Compute metrics, endpoint statuses, observed-but-not-accepted counts, and status precedence (`BLOCKED` > `FAIL` > `partial` > `PASS`). Xfail/xpass/todo/incomplete never count as `PASS`; flaky retries and cleanup failures prevent `PASS`. |
+| `render-report.mjs` | `renderReport`, `renderInventory`, `nextReportInfo`, `computeRegressionDelta`, `safeFence`, `safeInline` | Render standardized `api-inventory.md` and `run test (N).md` Markdown with safe fenced/inline escaping, secret redaction, and regression delta calculation. |
 | `validate-artifacts.mjs` | `validateArtifacts` (CLI) | Validate inventory vs report consistency (endpoint IDs/statuses, counts, required/unmapped metrics, required sections, preflight/cleanup/flaky constraints). |
-| `safety-preflight.mjs` | `checkTargetSafety`, `isLoopbackOrPrivateHost` | Parse the base URL and allow only loopback/private targets by default; reject public targets or production indicators (`NODE_ENV=production`, `.env.production`, remote DB URLs) unless the user explicitly opts in. |
+| `safety-preflight.mjs` | `checkTargetSafety`, `isLoopbackOrPrivateHost` | Parse the base URL and inspect `process.env` plus `.env*` files; allow only loopback/private targets by default and reject public targets or production indicators (`NODE_ENV=production`, `.env.production`, remote DB URLs) unless the user explicitly opts in. |
+
+## Resolving `<installed-skill>` & Portability Rules
+
+- **Do NOT assume `skills/bluapi/scripts/` exists inside a user's target project.** When installed via `install.sh` / `install.ps1`, the helpers live in the installed skill directory (e.g., `.codex/skills/bluapi/scripts/` for project scope or `~/.codex/skills/bluapi/scripts/` / `%USERPROFILE%\.codex\skills\bluapi\scripts\` for global scope).
+- **Keep project test files portable:** Generated test suites committed to a target repo under `tests/api/` should stay **self-contained** (using only the target project's runner/assertions) so CI and teammates without a global `~/.codex/` directory can run them cleanly. Reserve `<installed-skill>/scripts/*.mjs` for agent/orchestrator execution and artifact generation in Stages 4–6.
 
 ## CLI
 
-Validate a generated inventory/report pair:
+Validate a generated inventory/report pair (replacing `<installed-skill>` with your agent's installed skill directory):
 
 ```bash
-node skills/bluapi/scripts/validate-artifacts.mjs \
+node "<installed-skill>/scripts/validate-artifacts.mjs" \
   --inventory blu-result/bluapi/api-inventory.md \
   --report "blu-result/bluapi/reports/run test (1).md"
 ```
 
-## Usage from generated tests
+## Orchestrator Usage (ESM)
 
 ```js
-import { redactSecrets } from '<installed-skill>/scripts/redact.mjs';
-import { normalizeRunnerResults, indexRunnerResults } from '<installed-skill>/scripts/runner-results.mjs';
-import { aggregateReport } from '<installed-skill>/scripts/aggregate-report.mjs';
-import { validateArtifacts } from '<installed-skill>/scripts/validate-artifacts.mjs';
-import { checkTargetSafety } from '<installed-skill>/scripts/safety-preflight.mjs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const scriptsDir = path.resolve(process.env.BLUAPI_SKILL_DIR, 'scripts');
+const { redactSecrets } = await import(pathToFileURL(path.join(scriptsDir, 'redact.mjs')).href);
+const { normalizeRunnerResults, indexRunnerResults } = await import(pathToFileURL(path.join(scriptsDir, 'runner-results.mjs')).href);
+const { aggregateReport } = await import(pathToFileURL(path.join(scriptsDir, 'aggregate-report.mjs')).href);
+const { renderReport, renderInventory } = await import(pathToFileURL(path.join(scriptsDir, 'render-report.mjs')).href);
+const { validateArtifacts } = await import(pathToFileURL(path.join(scriptsDir, 'validate-artifacts.mjs')).href);
+const { checkTargetSafety } = await import(pathToFileURL(path.join(scriptsDir, 'safety-preflight.mjs')).href);
 ```
 
 Run target safety preflight before starting a server or issuing requests. Pass `allowRemote` / `allowProduction` only after the user explicitly authorizes that target.

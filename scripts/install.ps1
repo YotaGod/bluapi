@@ -56,8 +56,10 @@ $Files = @(
     "references/report-template.md",
     "scripts/README.md",
     "scripts/redact.mjs",
+    "scripts/node-json-reporter.mjs",
     "scripts/runner-results.mjs",
     "scripts/aggregate-report.mjs",
+    "scripts/render-report.mjs",
     "scripts/validate-artifacts.mjs",
     "scripts/safety-preflight.mjs"
 )

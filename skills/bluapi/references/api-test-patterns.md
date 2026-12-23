@@ -8,12 +8,12 @@ Use these patterns in **Stage 4 (Test Planning & Generation)** and **Stage 5 (Li
 
 1. **Runner Detection:** Detect and reuse the project's existing runner (`@playwright/test`, `vitest`, `jest`, `pytest`, `phpunit`/`pest`, `go test`, or Node's built-in `node --test`). If a required test dependency is missing, check whether an existing built-in runner (`node --test` + `fetch`, Python `unittest`) can be used without installing packages; if you add a test dependency, record it in the report.
 2. **Never Edit App Source to Pass Tests:** Never alter backend source code just to make a failing API test pass; report the failure with `file:line`.
-3. **Anti-Production, DB Safety & Preflight:** Never run mutating tests against production URLs/DBs, and never run migrations or destructive seeds without explicit user permission. Before starting a server or issuing requests, run `scripts/safety-preflight.mjs`: default to loopback/private hosts only and reject public/production indicators (`NODE_ENV=production`, `.env.production`, remote DB URLs) unless the user explicitly opts in.
-4. **Isolation, Timeouts, Retries & Verified Cleanup:** Create shared fixtures/resources in `beforeAll` (never rely on test execution order), use unique per-run IDs (`Date.now()` / `uuid4()`), set an explicit timeout on every request/test, and clean up in `finally` / `afterAll` / `t.Cleanup` even when tests fail. Verify cleanup by re-querying or deleting and confirming absence (`204`/`404`/absent from list); record any uncleaned data. Never retry assertion failures; retry transport errors/timeouts at most once and mark the test `flaky` (a retried test never silently turns `FAIL` into `PASS`, and any flaky retry prevents `PASS`).
+3. **Anti-Production, DB Safety & Preflight:** Never run mutating tests against production URLs/DBs, and never run migrations or destructive seeds without explicit user permission. Before starting a server or issuing requests, run `<installed-skill>/scripts/safety-preflight.mjs`: default to loopback/private hosts only and reject public/production indicators (`NODE_ENV=production`, `.env.production`, `.env` entries, remote DB URLs) unless the user explicitly opts in.
+4. **Isolation, Timeouts, Retries & Verified Cleanup:** Create shared fixtures/resources in `beforeAll` (never rely on test execution order), use unique per-run IDs (`Date.now()` / `uuid4()`), set an explicit timeout on every request/test, and clean up in `finally` / `afterAll` / `t.Cleanup` even when tests fail. Verify cleanup by re-querying or deleting and confirming absence (`204`/`404`/absent from list); record any uncleaned data. Never retry assertion failures; retry transport errors/timeouts at most once and mark the test `flaky` (a retried test never silently turns `FAIL` into `PASS`, and any flaky retry prevents `PASS`). Keep generated project tests in `tests/api/` **self-contained** (no imports pointing at `~/.codex/` or `<installed-skill>/`) so teammates and CI can execute them cleanly.
 5. **Response Contract Assertions (Mandatory):** Every test MUST assert status code, `Content-Type`, response shape/required fields/field types, empty body for `204`, error body shape, and absence of sensitive fields (`password`/hash/token) not allowed by the verified contract. See the checklist in Section 3.
-6. **Secret Redaction:** Redact `Authorization`, passwords, API keys, cookies, `refresh_token`, `id_token`, `client_secret`, and `set-cookie` (`Bearer ***REDACTED***`) in logs, `Raw Runner Output`, and reports. Use the installed `scripts/redact.mjs` helper as the single source of truth.
+6. **Secret Redaction:** Redact `Authorization`, passwords, API keys, cookies, `refresh_token`, `id_token`, `client_secret`, and `set-cookie` (`Bearer ***REDACTED***`) in logs, `Raw Runner Output`, and reports. Use the installed `<installed-skill>/scripts/redact.mjs` helper as the single source of truth.
 7. **Test Naming & ID Mapping Contract:** Every generated test title/name MUST begin with its inventory `T-xxx` ID (e.g. `T-008 EP-004 POST /api/notes -> 201 Happy Path`) so Stage 5 maps runner output deterministically. For language identifiers that forbid hyphens, use an equivalent documented mapping: pytest/PHPUnit methods `test_T_xxx_...` -> `T-xxx`, Go subtest names starting with `T-xxx` -> `T-xxx`, Pest test titles starting with `T-xxx` -> `T-xxx`, JUnit/Spring/ASP.NET methods `test_T_xxx_...` -> `T-xxx`. Suite/`describe` titles are containers and never satisfy a `T-xxx` ID. The `T-xxx` IDs in the snippets below are illustrative; replace them with IDs assigned in the project inventory.
-8. **Deterministic Helpers:** Normalize runner output with `scripts/runner-results.mjs`, aggregate metrics/status with `scripts/aggregate-report.mjs`, and validate inventory/report consistency with `scripts/validate-artifacts.mjs`. Framework statuses `skip`/`fixme`/`todo`/`xfail`/`xpass`/`incomplete` are never `PASS`.
+8. **Deterministic Helpers:** Normalize runner output with `<installed-skill>/scripts/runner-results.mjs`, aggregate metrics/status with `<installed-skill>/scripts/aggregate-report.mjs`, render Markdown artifacts with `<installed-skill>/scripts/render-report.mjs`, and validate inventory/report consistency with `<installed-skill>/scripts/validate-artifacts.mjs`. Framework statuses `skip`/`fixme`/`todo`/`xfail`/`xpass`/`incomplete` are never `PASS`.
 
 ### Runner Status Mapping (implemented by `scripts/runner-results.mjs`)
 
@@ -33,7 +33,7 @@ Use these patterns in **Stage 4 (Test Planning & Generation)** and **Stage 5 (Li
 | Playwright | `npx playwright test tests/api --reporter=json > blu-result/playwright-results.json` (or `PLAYWRIGHT_JSON_OUTPUT_NAME=blu-result/playwright-results.json`) |
 | Vitest | `npx vitest run tests/api --reporter=json --outputFile=blu-result/vitest-results.json` |
 | Jest | `npx jest tests/api --json --outputFile=blu-result/jest-results.json` |
-| Node `node --test` | `node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=./json-reporter.mjs --test-reporter-destination=<tmp>/results.json tests/api/*.test.mjs` (fixture envelope `{ results: [...] }`; parse with `normalizeRunnerResults(..., { framework: 'node' })`) |
+| Node `node --test` | `node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter="<installed-skill>/scripts/node-json-reporter.mjs" --test-reporter-destination=<tmp>/results.json tests/api/*.test.mjs` (emits `{ results: [...] }`; parse with `normalizeRunnerResults(..., { framework: 'node' })`) |
 | pytest | `pytest tests/api -v --junitxml=blu-result/pytest-results.xml` |
 | Go | `go test -json ./tests/api/... > blu-result/go-results.jsonl` |
 | PHPUnit | `vendor/bin/phpunit --log-junit blu-result/phpunit-results.xml tests/Feature/ApiNotesTest.php` |
@@ -98,22 +98,23 @@ Run with: `npx playwright test tests/api --reporter=list` (machine-readable: see
 import { test, expect, request as pwRequest, APIRequestContext } from '@playwright/test';
 
 const BASE_URL = process.env.API_BASE_URL || 'http://127.0.0.1:3000';
-const SENSITIVE_FIELD = /^(password|password_hash|passwd|secret|api_key|session|cookie)$/i;
+const SENSITIVE_FIELD = /^(password|password_hash|passwordhash|passwd|secret|token|access_token|refresh_token|id_token|api_key|apikey|session|cookie)$/i;
 
-function assertNoSensitiveFields(value: unknown): void {
-  if (Array.isArray(value)) return value.forEach(assertNoSensitiveFields);
+function assertNoSensitiveFields(value: unknown, allowedKeys: string[] = []): void {
+  if (Array.isArray(value)) return value.forEach((item) => assertNoSensitiveFields(item, allowedKeys));
   if (!value || typeof value !== 'object') return;
   for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
-    expect(SENSITIVE_FIELD.test(key), `sensitive field leaked: ${key}`).toBe(false);
-    assertNoSensitiveFields(child);
+    const allowed = allowedKeys.some((k) => k.toLowerCase() === key.toLowerCase());
+    if (!allowed) expect(SENSITIVE_FIELD.test(key), `sensitive field leaked: ${key}`).toBe(false);
+    assertNoSensitiveFields(child, allowedKeys);
   }
 }
 
-async function expectJson(res: { status(): number; headers(): Record<string, string>; json(): Promise<any> }, status: number) {
+async function expectJson(res: { status(): number; headers(): Record<string, string>; json(): Promise<any> }, status: number, allowedKeys: string[] = []) {
   expect(res.status()).toBe(status);
   expect(res.headers()['content-type'] || '').toContain('application/json');
   const body = await res.json();
-  assertNoSensitiveFields(body);
+  assertNoSensitiveFields(body, allowedKeys);
   return body;
 }
 
@@ -135,9 +136,9 @@ test.describe('Notes API', () => {
     const userB = { email: `b_${suffix}@example.com`, password: 'StrongPassword123!' };
 
     expect((await api.post('/api/auth/register', { data: userA })).status()).toBe(201);
-    tokenA = (await expectJson(await api.post('/api/auth/login', { data: userA }), 200)).token;
+    tokenA = (await expectJson(await api.post('/api/auth/login', { data: userA }), 200, ['token'])).token;
     expect((await api.post('/api/auth/register', { data: userB })).status()).toBe(201);
-    tokenB = (await expectJson(await api.post('/api/auth/login', { data: userB }), 200)).token;
+    tokenB = (await expectJson(await api.post('/api/auth/login', { data: userB }), 200, ['token'])).token;
 
     const created = await api.post('/api/notes', {
       headers: { Authorization: `Bearer ${tokenA}` },
@@ -251,11 +252,26 @@ test('T-001 EP-004 POST /api/notes -> 401 without token', async () => {
 });
 ```
 
-- **Vitest / Jest + `supertest`:** Run `npx vitest run tests/api --reporter=verbose` or `npx jest tests/api --verbose`.
+- **Vitest / Jest + `supertest` (`tests/api/notes.api.test.ts`):** Run `npx vitest run tests/api --reporter=verbose` or `npx jest tests/api --verbose`:
+
+```ts
+import { describe, it, expect } from 'vitest';
+import request from 'supertest';
+import { app } from '../../src/app';
+
+describe('Notes API', () => {
+  it('T-001 EP-003 GET /api/notes -> 401 without token', async () => {
+    const res = await request(app).get('/api/notes').timeout(5000);
+    expect(res.status).toBe(401);
+    expect(res.headers['content-type']).toMatch(/application\/json/i);
+    expect(typeof res.body.error).toBe('string');
+  });
+});
+```
 
 ---
 
-## 5. Complete Python `pytest` + `httpx` Example (`tests/api/test_api_notes.py`)
+## 6. Complete Python `pytest` + `httpx` Example (`tests/api/test_api_notes.py`)
 
 Run with: `pytest tests/api -v`
 
@@ -302,7 +318,7 @@ def test_T_002_multipart_with_csrf_and_api_key(client: httpx.Client, csrf_cookie
 
 ---
 
-## 6. PHP (Laravel PHPUnit / Pest), Go (Router Wiring Template) & GraphQL Examples
+## 7. PHP (Laravel PHPUnit / Pest), Go (Router Wiring Template) & GraphQL Examples
 
 ### PHP (Laravel Pest — `tests/Feature/ApiNotesTest.php`)
 Run with: `php artisan test --filter=ApiNotesTest`
@@ -444,7 +460,7 @@ test.describe('GraphQL Notes API', () => {
 
 ---
 
-## 7. Cross-Platform Server Lifecycle (Stage 5)
+## 8. Cross-Platform Server Lifecycle (Stage 5)
 
 1. Check if the target port is already in use before spawning a server; if occupied by an unrelated process, fail cleanly and report `BLOCKED`.
 2. Start the server in the background, capture stdout/stderr to a temp log, and poll a verified health/root endpoint with a timeout (e.g. 15–30s).

@@ -28,6 +28,8 @@ Use these rules during **Stage 1 (Discovery)** and **Stage 2 (Contract Verificat
    - Verify auth/ownership per field/resolver (including nested field resolvers and object-level ownership checks) with `file:line`; a public query field does not make sibling mutations public.
    - Verify error mapping via `errors[].extensions.code` (e.g. `UNAUTHENTICATED`, `FORBIDDEN`, `BAD_USER_INPUT`, `GRAPHQL_VALIDATION_FAILED`, `NOT_FOUND`, `CONFLICT`, `TOO_MANY_REQUESTS`, `INTERNAL_SERVER_ERROR`) on HTTP `200` when that is the framework behavior.
    - Record introspection/SDL rules: whether introspection is enabled in each environment, whether SDL files (`**/*.graphql`, `**/*.gql`) are the source of truth, and any depth/complexity/rate limits verified in code.
+7. **Large Backend Batching (>30 Endpoints):**
+   - When the target has >30 endpoints and no explicit prefix scope is requested, partition Stage 1–3 scanning by router/module group, preserve persistent `EP-xxx` IDs across batches, and merge everything into a single unified `blu-result/bluapi/api-inventory.md`.
 
 ---
 

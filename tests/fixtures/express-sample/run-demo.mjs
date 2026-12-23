@@ -7,6 +7,18 @@ import { pathToFileURL } from 'node:url';
 import { redactSecrets } from './redact.mjs';
 import { normalizeRunnerResults, indexRunnerResults } from '../../../skills/bluapi/scripts/runner-results.mjs';
 import { aggregateReport, blockerReason } from '../../../skills/bluapi/scripts/aggregate-report.mjs';
+import {
+  formatTimestamp,
+  safeFence,
+  safeInline,
+  nextReportInfo,
+  computeRegressionDelta,
+  formatTestOutcomeLabel,
+  buildFailureDetailsSection,
+  buildFlakyDetailsSection,
+  renderInventory,
+  renderReport,
+} from '../../../skills/bluapi/scripts/render-report.mjs';
 import { validateArtifacts } from '../../../skills/bluapi/scripts/validate-artifacts.mjs';
 import { checkTargetSafety } from '../../../skills/bluapi/scripts/safety-preflight.mjs';
 
@@ -99,25 +111,6 @@ const requiredTestIds = Array.from(new Set([
   ...UI_MISMATCHES.map((u) => u.testId),
 ]));
 
-function safeFence(raw) {
-  const clean = redactSecrets(raw ?? '');
-  const runs = clean.match(/`+/g) || [];
-  const maxRun = runs.reduce((m, r) => Math.max(m, r.length), 0);
-  const fence = '`'.repeat(Math.max(3, maxRun + 1));
-  return `${fence}text\n${clean}\n${fence}`;
-}
-
-function safeInline(raw) {
-  return redactSecrets(raw ?? '')
-    .replace(/[\r\n]+/g, ' ')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/`/g, "'")
-    .replace(/#/g, '\\#')
-    .replace(/\|/g, '\\|');
-}
-
 const CONTRACT_DETAILS = `## Endpoint Contract Details
 
 ### \`EP-001\` — \`POST /api/auth/register\`
@@ -180,61 +173,29 @@ const CONTRACT_DETAILS = `## Endpoint Contract Details
 // This fixture cites a verified source line for every contract item, so the count is 0.
 const STATIC_UNVERIFIED_ITEMS = CONTRACT_DETAILS.match(/\bunverified\b/gi) || [];
 
-function formatTimestamp(d = new Date()) {
-  return d.toISOString().replace('T', ' ').slice(0, 19) + ' UTC';
-}
-
 function writeInventory({ mode, invStatus, includeCrosscheck, includeTestIds, epStatuses }) {
   fs.mkdirSync(bluResultDir, { recursive: true });
-  const rows = ENDPOINTS.map((ep) => {
-    const tids = includeTestIds ? ep.label : '—';
-    const st = epStatuses?.[ep.id] || 'unverified';
-    return `| \`${ep.id}\` | \`${ep.method}\` | \`${ep.path}\` | ${ep.auth} | ${ep.ownership} | ${ep.codes} | ${tids} | \`${st}\` | ${ep.source} |`;
-  }).join('\n');
-
-  const nonPassEndpoints = ENDPOINTS.filter((ep) => (epStatuses?.[ep.id] || 'unverified') !== 'PASS').length;
-
-  const crosscheckSec = includeCrosscheck
-    ? `\n## Frontend API Call Cross-Check (UI Blind Spots)\n\n| Mismatch ID | Type | Severity | Confidence | Frontend Call Site | Backend Target | Mapped Test ID | Details |\n|---|---|---|---|---|---|---|---|\n` +
-      UI_MISMATCHES.map((u) => `| \`${u.id}\` | \`${u.type}\` | \`${u.severity}\` | \`${u.confidence}\` | ${u.callSite} | ${u.target} | ${includeTestIds ? `\`${u.testId}\`` : '—'} | ${u.details} |`).join('\n') + '\n'
-    : '';
-
-  const content = `# API Inventory
-
-## Runtime Context (Static — Not Executed)
-- **Target Project:** \`tests/fixtures/express-sample\`
-- **Execution Mode:** \`${mode}\`
-- **Inventory Status:** \`${invStatus}\`
-- **Scope:** Full Backend
-- **Framework:** Express.js (\`package.json:9\`)
-- **Expected Base URL / Port:** \`http://127.0.0.1:3000\` (\`src/app.js:11\`, \`.env.example:1\`)
-- **Start Command:** \`npm start\` -> \`node src/app.js\` (\`package.json:6\`)
-- **Required Environment Variables:** \`PORT\` (\`src/app.js:11\`, \`.env.example:1\`)
-- **Discovery Timestamp:** ${formatTimestamp()}
-- **Codebase Map Used:** \`manual scan\`
-
-## Summary
-- **Total Endpoints Discovered:** ${ENDPOINTS.length}
-- **Public Endpoints:** 2
-- **Protected Endpoints:** 3
-- **UI Blind-Spot Mismatches Found:** ${includeCrosscheck ? UI_MISMATCHES.length : 0}
-- **Unverified Static Contract Items:** ${STATIC_UNVERIFIED_ITEMS.length}
-- **Non-PASS Endpoints:** ${nonPassEndpoints}
-
-## Endpoint Index
-
-| ID | Method | Full Path | Auth | Ownership / Role | Status Codes | Test IDs | Test Status | Source |
-|---|---|---|---|---|---|---|---|---|
-${rows}
-${crosscheckSec}
-${CONTRACT_DETAILS}
-
-## OpenAPI / Swagger Contract Diff
-- Not present (no OpenAPI/Swagger spec found in fixture).
-
-## Removed / Moved Endpoints
-- None
-`;
+  void STATIC_UNVERIFIED_ITEMS.length;
+  const content = renderInventory({
+    targetProject: 'tests/fixtures/express-sample',
+    mode,
+    invStatus,
+    scope: 'Full Backend',
+    framework: 'Express.js (`package.json:9`)',
+    expectedBaseUrl: '`http://127.0.0.1:3000` (`src/app.js:11`, `.env.example:1`)',
+    startCommand: '`npm start` -> `node src/app.js` (`package.json:6`)',
+    requiredEnvVars: '`PORT` (`src/app.js:11`, `.env.example:1`)',
+    codebaseMapUsed: '`manual scan`',
+    endpoints: ENDPOINTS,
+    publicCount: 2,
+    protectedCount: 3,
+    uiMismatches: UI_MISMATCHES,
+    includeCrosscheck,
+    includeTestIds,
+    epStatuses,
+    contractDetails: CONTRACT_DETAILS,
+    openApiDiffSection: '## OpenAPI / Swagger Contract Diff\n- Not present (no OpenAPI/Swagger spec found in fixture).',
+  });
   fs.writeFileSync(inventoryPath, content, 'utf-8');
 }
 
@@ -753,86 +714,21 @@ for (const [tid, status] of testResults) {
 }
 
 fs.mkdirSync(reportDir, { recursive: true });
-const existingReports = fs.readdirSync(reportDir)
-  .map((f) => ({ f, m: f.match(/^run test \((\d+)\)\.md$/) }))
-  .filter((x) => x.m)
-  .map((x) => ({ file: x.f, num: Number(x.m[1]) }))
-  .sort((a, b) => a.num - b.num);
-const runNum = (existingReports.length ? existingReports[existingReports.length - 1].num : 0) + 1;
-const previousReportInfo = existingReports.length ? existingReports[existingReports.length - 1] : null;
-const reportPath = path.join(reportDir, `run test (${runNum}).md`);
-
-function parseReportForDelta(text) {
-  const failures = new Set();
-  for (const m of text.matchAll(/^### (T-\d{3})\s*$/gm)) failures.add(m[1]);
-  const unmapped = new Set();
-  for (const m of text.matchAll(/^### Unmapped Test: `(.+)`\s*$/gm)) unmapped.add(m[1]);
-  const endpoints = new Set();
-  const tests = new Set();
-  const matrix = text.match(/## Per-Endpoint Results Matrix\s*([\s\S]*?)(?:\n## |$)/);
-  if (matrix) {
-    for (const line of matrix[1].split(/\r?\n/)) {
-      const ep = line.match(/^\| `(EP-\d+)` \|/);
-      if (ep) endpoints.add(ep[1]);
-      for (const t of line.matchAll(/T-\d{3}/g)) tests.add(t[0]);
-    }
-  }
-  return { failures, unmapped, endpoints, tests };
-}
-
-function diffSet(current, previous) {
-  return Array.from(current).filter((x) => !previous.has(x)).sort();
-}
-
-function formatDeltaList(items) {
-  return items.length ? items.map((x) => `\`${safeInline(x)}\``).join(', ') : 'None';
-}
+const { runNum, previous: previousReportInfo, reportPath } = nextReportInfo(reportDir);
 
 const previousReportText = previousReportInfo
   ? fs.readFileSync(path.join(reportDir, previousReportInfo.file), 'utf-8')
   : null;
-const previousDelta = previousReportText ? parseReportForDelta(previousReportText) : null;
-const currentUnmappedNames = new Set(unmappedTests.map((u) => safeInline(u.name)));
-const currentFailureIds = new Set(failureEntries.map((f) => f.tid));
-const currentEndpoints = new Set(ENDPOINTS.map((e) => e.id));
-const currentTests = new Set(requiredTestIds);
-const regressionDelta = previousDelta
-  ? {
-      baseline: `run #${previousReportInfo.num}`,
-      newFailures: diffSet(currentFailureIds, previousDelta.failures),
-      fixedFailures: diffSet(previousDelta.failures, currentFailureIds),
-      newEndpoints: diffSet(currentEndpoints, previousDelta.endpoints),
-      removedEndpoints: diffSet(previousDelta.endpoints, currentEndpoints),
-      newTests: diffSet(currentTests, previousDelta.tests),
-      removedTests: diffSet(previousDelta.tests, currentTests),
-      newUnmapped: diffSet(currentUnmappedNames, previousDelta.unmapped),
-    }
-  : {
-      baseline: 'none (first report)',
-      newFailures: Array.from(currentFailureIds).sort(),
-      fixedFailures: [],
-      newEndpoints: [],
-      removedEndpoints: [],
-      newTests: [],
-      removedTests: [],
-      newUnmapped: [],
-    };
+const regressionDelta = computeRegressionDelta({
+  previousReportText,
+  previousRunNum: previousReportInfo?.num ?? null,
+  currentFailureIds: new Set(failureEntries.map((f) => f.tid)),
+  currentEndpointIds: new Set(ENDPOINTS.map((e) => e.id)),
+  currentTestIds: new Set(requiredTestIds),
+  currentUnmappedNames: new Set(unmappedTests.map((u) => safeInline(u.name))),
+});
 
-const pct = (n, total) => `${Math.round((n / total) * 100)}%`;
-const resFor = (tid) => {
-  if (overallStatus === 'BLOCKED') return 'BLOCKED';
-  const s = testResults.get(tid);
-  if (!s) return 'unverified';
-  if (s === 'TODO') return 'SKIP (TODO)';
-  if (s === 'SKIP') {
-    if (xfailTestIds.has(tid)) return 'SKIP (xfail)';
-    if (xpassTestIds.has(tid)) return 'SKIP (xpass)';
-    if (incompleteTestIds.has(tid)) return 'SKIP (incomplete)';
-    if (skipTestIds.has(tid)) return 'SKIP (explicit)';
-    return 'SKIP';
-  }
-  return s;
-};
+const resFor = (tid) => formatTestOutcomeLabel(tid, { overallStatus, aggregate });
 
 const matrixRows = [
   `| \`EP-001\` | \`POST\` | \`/api/auth/register\` | Public | ${resFor('T-001')} | ${resFor('T-002')}/${resFor('T-021')}/${resFor('T-022')}/${resFor('T-023')} | N/A | N/A | N/A | \`409: ${resFor('T-003')}\` | \`${epStatuses['EP-001']}\` | \`T-001..T-003\`, \`T-021..T-023\` |`,
@@ -848,162 +744,39 @@ const uiRows = UI_MISMATCHES.map((u) => {
   return `| \`${u.id}\` | \`${u.testId}\` | ${u.callSite} | \`${u.risk}\` | ${outcome} |`;
 }).join('\n');
 
-const detailParts = failureEntries.map((f) => [
-  `### ${safeInline(f.tid)}`,
-  `- **Endpoint:** \`${safeInline(f.endpoint)}\``,
-  '- **Expected:**',
-  safeFence(f.expected),
-  '- **Actual:**',
-  safeFence(f.actual),
-  `- **Source Reference:** \`${safeInline(f.source)}\``,
-  '- **Raw Output (Redacted):**',
-  safeFence(f.message),
-].join('\n'));
+const failureDetails = buildFailureDetailsSection({ failureEntries, aggregate });
+const flakyDetails = buildFlakyDetailsSection({ aggregate, mappedById });
 
-for (const u of unmappedTests) {
-  const lines = [
-    `### Unmapped Test: \`${safeInline(u.name)}\``,
-    `- **Status:** ${u.status} (not mapped to any \`T-xxx\` / \`EP-xxx\`; prevents \`PASS\`)`,
-  ];
-  if (u.status === 'FAIL') {
-    lines.push(
-      '- **Expected:**',
-      safeFence(u.expected ?? 'N/A'),
-      '- **Actual:**',
-      safeFence(u.actual ?? 'N/A'),
-      '- **Raw Output (Redacted):**',
-      safeFence(u.message || 'Unmapped test failed'),
-    );
-  }
-  detailParts.push(lines.join('\n'));
-}
-for (const mid of missingRequiredIds) {
-  const label = todoTestIds.has(mid)
-    ? 'SKIP (TODO; not executed; prevents PASS)'
-    : incompleteTestIds.has(mid)
-      ? 'SKIP (incomplete; not executed; prevents PASS)'
-      : xfailTestIds.has(mid)
-        ? 'SKIP (xfail; expected failure not accepted as PASS; prevents PASS)'
-        : xpassTestIds.has(mid)
-          ? 'SKIP (xpass; not accepted as PASS; prevents PASS)'
-          : skipTestIds.has(mid)
-            ? 'SKIP (explicit skip; not executed; prevents PASS)'
-            : 'unverified (missing from runner output; prevents PASS)';
-  detailParts.push(`### Missing / Non-Executed Required Test: \`${mid}\`\n- **Status:** ${label}`);
-}
-
-const failureDetails = detailParts.length === 0 ? '- None' : detailParts.join('\n\n');
-
-const flakyParts = [];
-for (const tid of flakyTestIds) {
-  const entry = mappedById.get(tid);
-  flakyParts.push([
-    `### ${safeInline(tid)}`,
-    `- **Status:** ${testResults.get(tid)} (flaky: transport/timeout retry observed; retried run never converts a FAIL to PASS silently; prevents Overall PASS)`,
-    '- **Retry Details:**',
-    safeFence(entry?.message || 'Flaky retry recorded'),
-  ].join('\n'));
-}
-for (const u of unmappedTests.filter((item) => item.flags?.flaky)) {
-  flakyParts.push([
-    `### Unmapped Flaky Test: \`${safeInline(u.name)}\``,
-    `- **Status:** ${u.status} (flaky retry observed; prevents Overall PASS)`,
-  ].join('\n'));
-}
-const flakyDetails = flakyParts.length === 0 ? '- None' : flakyParts.join('\n\n');
-
-const preflightIndicators = safetyPreflight.productionIndicators.length
-  ? safetyPreflight.productionIndicators.join('; ')
-  : 'None';
-const preflightReasons = safetyPreflight.reasons.length
-  ? safetyPreflight.reasons.join('; ')
-  : 'None';
-
-const report = `# bluapi Test Run Report — Run #${runNum}
-
-## Metadata
-- **Run Number:** ${runNum}
-- **Timestamp:** ${formatTimestamp()}
-- **Target Project:** tests/fixtures/express-sample
-- **Execution Mode:** full-run
-- **Scope:** Full Backend
-- **Framework Detected:** Express.js
-- **Base URL:** ${baseUrl}
-- **Test Runner:** Node built-in test runner
-- **New Test Dependencies Added:** None
-- **Test Script Location:** ${scriptLocation}
-- **Command Executed:** ${commandExecuted}
-- **Overall Status:** ${overallStatus}
-
-## Target Safety Preflight
-- **Base URL:** ${baseUrl}
-- **Host:** ${safetyPreflight.host || 'n/a'}
-- **Classification:** ${safetyPreflight.isLocalOrPrivate ? 'loopback/private (allowed by default)' : 'public/non-local'}
-- **Production Indicators:** ${preflightIndicators}
-- **Result:** ${safetyPreflight.allowed ? 'ALLOWED' : 'BLOCKED'}
-- **Reasons:** ${preflightReasons}
-
-## Endpoint & UI Cross-Check Summary
-- **Total Endpoints in Scope:** ${ENDPOINTS.length}
-- **Endpoints Tested:** ${endpointsTested} (${pct(endpointsTested, ENDPOINTS.length)})
-- **Fully Verified Endpoints (Contract Coverage):** ${fullyVerified} (${pct(fullyVerified, ENDPOINTS.length)})
-- **UI Mismatch Verification:** ${uiVerifiedCount}/${UI_MISMATCHES.length} (${pct(uiVerifiedCount, UI_MISMATCHES.length)})
-- **UI Blind-Spot Mismatches Detected:** ${UI_MISMATCHES.length}
-- **Total Test Cases Executed:** ${executedCount}
-- **Required Tests Executed:** ${requiredExecuted}/${requiredTestIds.length}
-- **Required Tests Passed:** ${requiredPassed}/${requiredTestIds.length}
-- **Passed:** ${requiredPassed}
-- **Failed:** ${requiredFailed}
-- **Skipped (SKIP/TODO):** ${skippedCount}
-- **Unmapped Tests Passed:** ${unmappedPassed}
-- **Unmapped Tests Failed:** ${unmappedFailed}
-- **Unmapped Tests Skipped:** ${unmappedSkipped}
-- **Flaky Tests (retried):** ${flakyCount}
-- **Observed (not accepted):** ${observedNote}
-
-## Per-Endpoint Results Matrix
-
-| ID | Method | Path | Auth | Happy | 400/422 | 401 | 403 | 404 | Other | Status | Notes |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-${matrixRows}
-
-## UI Blind-Spot Mismatch Results (\`UI-xxx -> T-xxx\`)
-
-| Mismatch ID | Mapped Test ID | Frontend Call Site | Expected Risk | Direct API Test Outcome |
-|---|---|---|---|---|
-${uiRows}
-
-## Failure & Error Details
-
-${failureDetails}
-
-## Flaky Tests
-
-${flakyDetails}
-
-## Regression Delta
-- **Baseline:** ${regressionDelta.baseline}
-- **New Failures:** ${formatDeltaList(regressionDelta.newFailures)}
-- **Fixed Failures:** ${formatDeltaList(regressionDelta.fixedFailures)}
-- **New Endpoints:** ${formatDeltaList(regressionDelta.newEndpoints)}
-- **Removed Endpoints:** ${formatDeltaList(regressionDelta.removedEndpoints)}
-- **New Tests:** ${formatDeltaList(regressionDelta.newTests)}
-- **Removed Tests:** ${formatDeltaList(regressionDelta.removedTests)}
-- **New Unmapped Tests:** ${formatDeltaList(regressionDelta.newUnmapped)}
-
-## Data Cleanup Status
-- **Cleanup Verification:** ${cleanupVerification}
-- **Cleaned Records:** ${cleanedRecords}
-- **Uncleaned Records (if any):** ${uncleanedRecords}
-
-## Server / Environment Blockers (When Status is BLOCKED)
-- **Stage:** ${finalBlockerStage}
-- **Error Observed:**
-${safeFence(finalBlockerError)}
-
-## Raw Runner Output (Redacted)
-${safeFence(testOutput)}
-`;
+const report = renderReport({
+  runNum,
+  timestamp: formatTimestamp(),
+  targetProject: 'tests/fixtures/express-sample',
+  scope: 'Full Backend',
+  framework: 'Express.js',
+  baseUrl,
+  testRunner: 'Node built-in test runner',
+  newDependencies: 'None',
+  scriptLocation,
+  commandExecuted,
+  safetyPreflight,
+  endpoints: ENDPOINTS,
+  requiredTestIds,
+  uiMismatches: UI_MISMATCHES,
+  aggregate,
+  matrixRows,
+  uiRows,
+  failureDetails,
+  flakyDetails,
+  regressionDelta,
+  openApiDiffSummary: 'Not present',
+  graphqlSummary: 'Not present',
+  cleanupVerification,
+  cleanedRecords,
+  uncleanedRecords,
+  blockerStage: finalBlockerStage,
+  blockerError: finalBlockerError,
+  rawRunnerOutput: testOutput,
+});
 
 fs.writeFileSync(reportPath, report, 'utf-8');
 

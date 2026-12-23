@@ -35,27 +35,18 @@ function assertErrorBody(body) {
   assert.ok(body.error.length > 0, 'error message must not be empty');
 }
 
-function assertNoSensitiveFields(value, path = '$') {
+function assertNoSensitiveFields(value, allowedKeys = [], path = '$') {
   if (Array.isArray(value)) {
-    value.forEach((item, index) => assertNoSensitiveFields(item, `${path}[${index}]`));
+    value.forEach((item, index) => assertNoSensitiveFields(item, allowedKeys, `${path}[${index}]`));
     return;
   }
   if (!value || typeof value !== 'object') return;
   for (const [key, child] of Object.entries(value)) {
-    assert.equal(SENSITIVE_FIELD_RE.test(key), false, `sensitive response field leaked at ${path}.${key}`);
-    assertNoSensitiveFields(child, `${path}.${key}`);
-  }
-}
-
-function assertNoPasswordLeak(value, path = '$') {
-  if (Array.isArray(value)) {
-    value.forEach((item, index) => assertNoPasswordLeak(item, `${path}[${index}]`));
-    return;
-  }
-  if (!value || typeof value !== 'object') return;
-  for (const [key, child] of Object.entries(value)) {
-    assert.equal(/password/i.test(key), false, `password field leaked at ${path}.${key}`);
-    assertNoPasswordLeak(child, `${path}.${key}`);
+    const allowed = allowedKeys.some((k) => k.toLowerCase() === key.toLowerCase());
+    if (!allowed) {
+      assert.equal(SENSITIVE_FIELD_RE.test(key), false, `sensitive response field leaked at ${path}.${key}`);
+    }
+    assertNoSensitiveFields(child, allowedKeys, `${path}.${key}`);
   }
 }
 
@@ -111,7 +102,7 @@ test('T-004 EP-002 POST /api/auth/login -> 200 Happy Path', async () => {
   const body = await readJson(res, 200);
   assert.equal(typeof body.token, 'string');
   assert.ok(body.token.length > 0);
-  assertNoPasswordLeak(body);
+  assertNoSensitiveFields(body, ['token']);
 });
 
 test('T-005 EP-002 POST /api/auth/login -> 401 Invalid Credentials', async () => {

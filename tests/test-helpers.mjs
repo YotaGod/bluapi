@@ -12,6 +12,12 @@ import {
 import { aggregateReport } from '../skills/bluapi/scripts/aggregate-report.mjs';
 import { validateArtifacts } from '../skills/bluapi/scripts/validate-artifacts.mjs';
 import { checkTargetSafety } from '../skills/bluapi/scripts/safety-preflight.mjs';
+import {
+  renderInventory,
+  renderReport,
+  nextReportInfo,
+  computeRegressionDelta,
+} from '../skills/bluapi/scripts/render-report.mjs';
 
 test('redactSecrets covers auth schemes, headers, JSON variants, URLs, and standalone token formats', () => {
   const pem = '-----BEGIN PRIVATE KEY-----\nMIIBVQIBADANBgkqhkiG9w0BAQEFAASC\n-----END PRIVATE KEY-----';
@@ -332,16 +338,98 @@ test('checkTargetSafety defaults to loopback/private and rejects public/producti
     assert.equal(prodDb.allowed, false);
     assert.ok(prodDb.productionIndicators.some((i) => i.includes('DATABASE_URL')));
 
+    const prodFile = fs.mkdtempSync(path.join(os.tmpdir(), 'bluapi-env-'));
+    try {
+      fs.writeFileSync(path.join(prodFile, '.env'), '# comment\nDATABASE_URL="postgres://u:super_secret_pw@localhost:5432/dev"\n');
+      const localEnv = checkTargetSafety({ baseUrl: 'http://127.0.0.1:3000', env: {}, cwd: prodFile });
+      assert.equal(localEnv.allowed, true);
+
+      fs.writeFileSync(path.join(prodFile, '.env.local'), 'NODE_ENV=production\nDATABASE_URL=postgres://admin:leakcheck_secret@db.prod.example.com:5432/app\n');
+      const hiddenProd = checkTargetSafety({ baseUrl: 'http://127.0.0.1:3000', env: {}, cwd: prodFile });
+      assert.equal(hiddenProd.allowed, false);
+      assert.ok(hiddenProd.productionIndicators.some((i) => i.includes('.env.local: NODE_ENV=production')));
+      assert.ok(hiddenProd.productionIndicators.some((i) => i.includes(".env.local: DATABASE_URL points to non-local host 'db.prod.example.com'")));
+      assert.equal(hiddenProd.reasons.join(' ').includes('leakcheck_secret'), false, 'DB password must never leak into preflight output');
+    } finally {
+      fs.rmSync(prodFile, { recursive: true, force: true });
+    }
+
     fs.writeFileSync(path.join(cleanDir, '.env.production'), 'NODE_ENV=production\n');
-    const prodFile = checkTargetSafety({ baseUrl: 'http://127.0.0.1:3000', env: {}, cwd: cleanDir });
-    assert.equal(prodFile.allowed, false);
-    assert.ok(prodFile.productionIndicators.some((i) => i.includes('.env.production')));
+    const prodFileRes = checkTargetSafety({ baseUrl: 'http://127.0.0.1:3000', env: {}, cwd: cleanDir });
+    assert.equal(prodFileRes.allowed, false);
+    assert.ok(prodFileRes.productionIndicators.some((i) => i.includes('.env.production')));
 
     const invalid = checkTargetSafety({ baseUrl: 'not-a-url', env: {}, cwd: cleanDir });
     assert.equal(invalid.allowed, false);
     assert.match(invalid.reasons.join(' '), /invalid base URL/);
   } finally {
     fs.rmSync(cleanDir, { recursive: true, force: true });
+  }
+});
+
+test('render-report renders consistent inventory and report artifacts accepted by validateArtifacts', () => {
+  const endpoints = [
+    { id: 'EP-001', method: 'GET', path: '/v1/ping', auth: 'Public', ownership: 'None', codes: '`200`', testIds: ['T-001'], label: '`T-001`', source: '`src/app.js:1`' },
+  ];
+  const agg = aggregateReport({
+    requiredTestIds: ['T-001'],
+    mappedResults: [{ id: 'T-001', status: 'PASS', flags: {} }],
+    endpoints,
+  });
+  const inv = renderInventory({
+    targetProject: 'demo-app',
+    mode: 'full-run',
+    invStatus: 'Finalized',
+    framework: 'Express.js',
+    expectedBaseUrl: '`http://127.0.0.1:3000`',
+    startCommand: '`node src/app.js`',
+    requiredEnvVars: '`PORT`',
+    endpoints,
+    includeCrosscheck: true,
+    includeTestIds: true,
+    epStatuses: agg.epStatuses,
+    contractDetails: '## Endpoint Contract Details\n- OK',
+  });
+  const delta = computeRegressionDelta({
+    currentEndpointIds: new Set(['EP-001']),
+    currentTestIds: new Set(['T-001']),
+  });
+  const rep = renderReport({
+    runNum: 1,
+    targetProject: 'demo-app',
+    framework: 'Express.js',
+    baseUrl: 'http://127.0.0.1:3000',
+    testRunner: 'node --test',
+    scriptLocation: '`tests/api/ping.test.mjs`',
+    commandExecuted: '`node --test`',
+    safetyPreflight: { allowed: true, host: '127.0.0.1', isLocalOrPrivate: true, productionIndicators: [], reasons: [] },
+    endpoints,
+    requiredTestIds: ['T-001'],
+    aggregate: agg,
+    matrixRows: '| `EP-001` | `GET` | `/v1/ping` | Public | PASS | N/A | N/A | N/A | N/A | — | `PASS` | `T-001` |',
+    uiRows: '',
+    failureDetails: '- None',
+    flakyDetails: '- None',
+    regressionDelta: delta,
+    cleanupVerification: 'PASS',
+    cleanedRecords: 'None',
+    rawRunnerOutput: 'Authorization: Bearer super_secret_token_val',
+  });
+  assert.equal(rep.includes('super_secret_token_val'), false);
+  assert.deepEqual(validateArtifacts({
+    inventoryText: inv,
+    reportText: rep,
+    expected: { totalEndpoints: 1, totalRequired: 1, totalUiMismatches: 0 },
+  }), []);
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bluapi-repdir-'));
+  try {
+    fs.writeFileSync(path.join(tmpDir, 'run test (2).md'), 'old');
+    const next = nextReportInfo(tmpDir);
+    assert.equal(next.runNum, 3);
+    assert.equal(next.previous.file, 'run test (2).md');
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
 

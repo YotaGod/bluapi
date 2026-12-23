@@ -94,7 +94,7 @@ jobs:
           sleep 1
           BLUAPI_FORCE_REMOTE=1 BLUAPI_RAW_BASE="http://127.0.0.1:18923" \
             "$INST" --target "$WORKDIR/remote-ok"
-          [[ -f "$WORKDIR/remote-ok/SKILL.md" && -f "$WORKDIR/remote-ok/scripts/redact.mjs" && -f "$WORKDIR/remote-ok/scripts/safety-preflight.mjs" ]]
+          [[ -f "$WORKDIR/remote-ok/SKILL.md" && -f "$WORKDIR/remote-ok/scripts/redact.mjs" && -f "$WORKDIR/remote-ok/scripts/render-report.mjs" && -f "$WORKDIR/remote-ok/scripts/node-json-reporter.mjs" && -f "$WORKDIR/remote-ok/scripts/safety-preflight.mjs" ]]
           kill "$SERVER_PID" >/dev/null 2>&1 || true
           SERVER_PID=""
 
@@ -171,6 +171,7 @@ jobs:
             & $Installer -Target (Join-Path $WorkDir "remote-ok")
             if (-not (Test-Path (Join-Path $WorkDir "remote-ok\SKILL.md"))) { throw "Remote install failed" }
             if (-not (Test-Path (Join-Path $WorkDir "remote-ok\scripts\redact.mjs"))) { throw "Missing helper scripts in remote install" }
+            if (-not (Test-Path (Join-Path $WorkDir "remote-ok\scripts\render-report.mjs"))) { throw "Missing render-report.mjs in remote install" }
 
             $env:BLUAPI_RAW_BASE = "http://127.0.0.1:9/nonexistent"
             $Failed = $false
@@ -450,3 +451,17 @@ jobs:
           grep -qF "**Overall Status:** BLOCKED" "$RPT_PRD"
           grep -qF "**Stage:** Target Safety Preflight" "$RPT_PRD"
           grep -qF "**Result:** BLOCKED" "$RPT_PRD"
+
+      - name: Run zero-dependency GraphQL + OpenAPI E2E fixture
+        working-directory: tests/fixtures/graphql-openapi-sample
+        shell: bash
+        run: |
+          set -euo pipefail
+          node run-fixture.mjs
+          INV="blu-result/bluapi/api-inventory.md"
+          RPT="blu-result/bluapi/reports/run test (1).md"
+          grep -qF "## OpenAPI / Swagger Contract Diff" "$INV"
+          grep -qF "## GraphQL Operations" "$INV"
+          grep -qF "**Overall Status:** PASS" "$RPT"
+          grep -qF "**Endpoints Tested:** 6 (100%)" "$RPT"
+          grep -qF "**Required Tests Passed:** 8/8" "$RPT"
