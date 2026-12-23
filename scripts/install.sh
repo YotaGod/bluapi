@@ -19,7 +19,7 @@ Usage:
 
 Options:
   --scope <project|global>                              Install into current project or user home (default: global)
-  --agent <all|codex|claude|antigravity|opencode|universal>
+  --agent <all|codex|claude|antigravity|opencode|cursor|windsurf|copilot|cline|universal>
                                                         Target AI agent directory (default: all)
   --target <dir>                                        Install into a custom target directory (overrides --agent)
   --dry-run                                             Show planned actions without writing files
@@ -104,9 +104,9 @@ case "$SCOPE" in
 esac
 
 case "$AGENT" in
-  all|codex|claude|antigravity|opencode|universal) ;;
+  all|codex|claude|antigravity|opencode|cursor|windsurf|copilot|cline|universal) ;;
   *)
-    echo "Invalid --agent '$AGENT'. Must be 'all', 'codex', 'claude', 'antigravity', 'opencode', or 'universal'." >&2
+    echo "Invalid --agent '$AGENT'. Must be 'all', 'codex', 'claude', 'antigravity', 'opencode', 'cursor', 'windsurf', 'copilot', 'cline', or 'universal'." >&2
     exit 1
     ;;
 esac
@@ -153,12 +153,20 @@ get_targets() {
     [[ "$AGENT" == "all" || "$AGENT" == "claude" ]] && targets+=(".claude/skills/bluapi")
     [[ "$AGENT" == "all" || "$AGENT" == "antigravity" ]] && targets+=(".agent/skills/bluapi")
     [[ "$AGENT" == "all" || "$AGENT" == "opencode" ]] && targets+=(".opencode/skills/bluapi")
+    [[ "$AGENT" == "all" || "$AGENT" == "cursor" ]] && targets+=(".cursor/skills/bluapi")
+    [[ "$AGENT" == "all" || "$AGENT" == "windsurf" ]] && targets+=(".windsurf/skills/bluapi")
+    [[ "$AGENT" == "all" || "$AGENT" == "copilot" ]] && targets+=(".github/skills/bluapi")
+    [[ "$AGENT" == "all" || "$AGENT" == "cline" ]] && targets+=(".cline/skills/bluapi")
     [[ "$AGENT" == "all" || "$AGENT" == "universal" ]] && targets+=(".agents/skills/bluapi")
   else
     [[ "$AGENT" == "all" || "$AGENT" == "codex" ]] && targets+=("$HOME/.codex/skills/bluapi")
     [[ "$AGENT" == "all" || "$AGENT" == "claude" ]] && targets+=("$HOME/.claude/skills/bluapi")
     [[ "$AGENT" == "all" || "$AGENT" == "antigravity" ]] && targets+=("$HOME/.gemini/antigravity/skills/bluapi")
     [[ "$AGENT" == "all" || "$AGENT" == "opencode" ]] && targets+=("$HOME/.config/opencode/skills/bluapi")
+    [[ "$AGENT" == "all" || "$AGENT" == "cursor" ]] && targets+=("$HOME/.cursor/skills/bluapi")
+    [[ "$AGENT" == "all" || "$AGENT" == "windsurf" ]] && targets+=("$HOME/.codeium/windsurf/skills/bluapi")
+    [[ "$AGENT" == "all" || "$AGENT" == "copilot" ]] && targets+=("$HOME/.copilot/skills/bluapi")
+    [[ "$AGENT" == "all" || "$AGENT" == "cline" ]] && targets+=("$HOME/.cline/skills/bluapi")
     [[ "$AGENT" == "all" || "$AGENT" == "universal" ]] && targets+=("$HOME/.agents/skills/bluapi")
   fi
   printf '%s\n' "${targets[@]}"
@@ -368,6 +376,7 @@ EOF
       printf '\n%s\n' "$block" >> "$file"
     fi
   else
+    mkdir -p "$(dirname "$file")"
     printf '%s\n' "$block" > "$file"
   fi
   echo "  [ok] synced $file"
@@ -378,6 +387,9 @@ collect_installed_agents_md_paths() {
   [[ -f ".codex/skills/bluapi/SKILL.md" ]] && items+=("\`.codex/skills/bluapi/SKILL.md\`")
   [[ -f ".agent/skills/bluapi/SKILL.md" ]] && items+=("\`.agent/skills/bluapi/SKILL.md\`")
   [[ -f ".opencode/skills/bluapi/SKILL.md" ]] && items+=("\`.opencode/skills/bluapi/SKILL.md\`")
+  [[ -f ".cursor/skills/bluapi/SKILL.md" ]] && items+=("\`.cursor/skills/bluapi/SKILL.md\`")
+  [[ -f ".windsurf/skills/bluapi/SKILL.md" ]] && items+=("\`.windsurf/skills/bluapi/SKILL.md\`")
+  [[ -f ".cline/skills/bluapi/SKILL.md" ]] && items+=("\`.cline/skills/bluapi/SKILL.md\`")
   [[ -f ".agents/skills/bluapi/SKILL.md" ]] && items+=("\`.agents/skills/bluapi/SKILL.md\`")
 
   local out=""
@@ -398,20 +410,34 @@ collect_installed_claude_md_paths() {
   fi
 }
 
+collect_installed_copilot_md_paths() {
+  if [[ -f ".github/skills/bluapi/SKILL.md" ]]; then
+    echo "\`.github/skills/bluapi/SKILL.md\`"
+  fi
+}
+
+sync_project_instruction_files() {
+  AGENTS_PATHS="$(collect_installed_agents_md_paths)"
+  CLAUDE_PATHS="$(collect_installed_claude_md_paths)"
+  COPILOT_PATHS="$(collect_installed_copilot_md_paths)"
+  if [[ -n "$AGENTS_PATHS" || -f "AGENTS.md" ]]; then
+    sync_instruction_file "AGENTS.md" "$AGENTS_PATHS"
+  fi
+  if [[ -n "$CLAUDE_PATHS" || -f "CLAUDE.md" ]]; then
+    sync_instruction_file "CLAUDE.md" "$CLAUDE_PATHS"
+  fi
+  if [[ -n "$COPILOT_PATHS" || -f ".github/copilot-instructions.md" ]]; then
+    sync_instruction_file ".github/copilot-instructions.md" "$COPILOT_PATHS"
+  fi
+}
+
 if [[ "$UNINSTALL" == true ]]; then
   while IFS= read -r target; do
     [[ -n "$target" ]] && uninstall_target "$target"
   done < <(get_targets)
 
   if [[ "$SCOPE" == "project" && -z "$CUSTOM_TARGET" ]]; then
-    AGENTS_PATHS="$(collect_installed_agents_md_paths)"
-    CLAUDE_PATHS="$(collect_installed_claude_md_paths)"
-    if [[ -n "$AGENTS_PATHS" || -f "AGENTS.md" ]]; then
-      sync_instruction_file "AGENTS.md" "$AGENTS_PATHS"
-    fi
-    if [[ -n "$CLAUDE_PATHS" || -f "CLAUDE.md" ]]; then
-      sync_instruction_file "CLAUDE.md" "$CLAUDE_PATHS"
-    fi
+    sync_project_instruction_files
   fi
 
   echo "Done ($REPO_URL)."
@@ -424,14 +450,7 @@ done < <(get_targets)
 
 if [[ "$SCOPE" == "project" && -z "$CUSTOM_TARGET" ]]; then
   echo "Syncing project agent instruction files..."
-  AGENTS_PATHS="$(collect_installed_agents_md_paths)"
-  CLAUDE_PATHS="$(collect_installed_claude_md_paths)"
-  if [[ -n "$AGENTS_PATHS" || -f "AGENTS.md" ]]; then
-    sync_instruction_file "AGENTS.md" "$AGENTS_PATHS"
-  fi
-  if [[ -n "$CLAUDE_PATHS" || -f "CLAUDE.md" ]]; then
-    sync_instruction_file "CLAUDE.md" "$CLAUDE_PATHS"
-  fi
+  sync_project_instruction_files
 fi
 
 echo "Done ($REPO_URL)."

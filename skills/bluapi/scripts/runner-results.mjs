@@ -2,11 +2,8 @@ export const TEST_STATUSES = new Set(['PASS', 'FAIL', 'SKIP', 'TODO']);
 
 export function extractTestId(name) {
   const text = String(name ?? '');
-  let match = text.match(/(?:^|[/\\:\s])(T-\d{3})(?=_|$|\b)/);
-  if (match) return match[1];
-  match = text.match(/(?:^|[/\\:\s])(?:test_)?T_(\d{3})(?:_|$)/);
-  if (match) return `T-${match[1]}`;
-  return null;
+  const match = text.match(/(?:^|[/\\:\s.\[(])(?:test_)?T[-_](\d{3})(?=[_\s.\-:\])]|$)/);
+  return match ? `T-${match[1]}` : null;
 }
 
 function decodeXml(value) {
@@ -34,10 +31,10 @@ function normalizeRawStatus(rawStatus, flags = {}) {
   if (flags.todo) return 'TODO';
   if (flags.skip || flags.xfail || flags.xpass || flags.incomplete) return 'SKIP';
   const value = String(rawStatus ?? '').trim().toLowerCase();
-  if (value === 'todo') return 'TODO';
-  if (['skip', 'skipped', 'pending', 'disabled', 'xfail', 'xpass', 'incomplete'].includes(value)) return 'SKIP';
+  if (value === 'todo' || value === 'inconclusive') return 'TODO';
+  if (['skip', 'skipped', 'pending', 'disabled', 'ignored', 'notexecuted', 'xfail', 'xpass', 'incomplete'].includes(value)) return 'SKIP';
   if (['pass', 'passed', 'expected', 'ok', 'success'].includes(value)) return 'PASS';
-  if (['fail', 'failed', 'unexpected', 'error', 'timedout', 'timed_out', 'timed-out', 'interrupted'].includes(value)) return 'FAIL';
+  if (['fail', 'failed', 'unexpected', 'error', 'aborted', 'timedout', 'timeout', 'timed_out', 'timed-out', 'interrupted'].includes(value)) return 'FAIL';
   throw new Error(`Invalid runner status: ${JSON.stringify(rawStatus)}`);
 }
 
@@ -283,6 +280,113 @@ export function parseJUnitXml(input) {
   return entries;
 }
 
+export function parseDotnetTrx(input) {
+  const xml = String(input ?? '');
+  const entries = [];
+  const resultRe = /<UnitTestResult\b([^>]*?)(?:\/>|>([\s\S]*?)<\/UnitTestResult>)/g;
+  let match;
+  while ((match = resultRe.exec(xml)) !== null) {
+    const attrs = parseAttributes(match[1]);
+    const body = match[2] || '';
+    const outcome = String(attrs.outcome || '').trim().toLowerCase();
+    const msgMatch = body.match(/<Message\b[^>]*>([\s\S]*?)<\/Message>/i);
+    const stackMatch = body.match(/<StackTrace\b[^>]*>([\s\S]*?)<\/StackTrace>/i);
+    const message = [decodeXml(msgMatch?.[1] || ''), decodeXml(stackMatch?.[1] || '')].filter(Boolean).join('\n').trim();
+    const flags = {
+      skip: outcome === 'notexecuted',
+      todo: outcome === 'inconclusive',
+    };
+    entries.push(makeEntry({
+      name: attrs.testName || '',
+      status: outcome || 'failed',
+      flags,
+      raw: { attrs, body },
+      message,
+    }));
+  }
+  return entries;
+}
+
+export function parseCargoTest(input) {
+  const text = String(input ?? '');
+  const entries = [];
+  const lines = text.split(/\r?\n/);
+
+  // Try libtest JSON lines first (`cargo test -- -Z unstable-options --format json`).
+  const jsonLines = [];
+  let sawJsonTestEvent = false;
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed.startsWith('{')) continue;
+    try {
+      const obj = JSON.parse(trimmed);
+      if (obj && obj.type === 'test' && ['ok', 'failed', 'ignored'].includes(obj.event)) {
+        sawJsonTestEvent = true;
+        jsonLines.push(obj);
+      }
+    } catch {
+      // Not a JSON event line.
+    }
+  }
+  if (sawJsonTestEvent) {
+    for (const ev of jsonLines) {
+      entries.push(makeEntry({
+        name: ev.name || '',
+        status: ev.event,
+        flags: { skip: ev.event === 'ignored' },
+        raw: ev,
+        message: ev.stdout || '',
+      }));
+    }
+    return entries;
+  }
+
+  // Fallback to standard `cargo test` human output (`test <name> ... ok|FAILED|ignored`).
+  const failureOutputs = new Map();
+  const blockRe = /^----\s+([^\s]+)\s+stdout\s+----\r?\n([\s\S]*?)(?=\r?\n----\s+|\r?\nfailures:|\r?\ntest result:|$)/gm;
+  let blockMatch;
+  while ((blockMatch = blockRe.exec(text)) !== null) {
+    failureOutputs.set(blockMatch[1], blockMatch[2].trim());
+  }
+
+  for (const line of lines) {
+    const m = line.match(/^test\s+([^\s]+)\s+\.\.\.\s+(ok|FAILED|ignored)(?:\s*\(.*\))?\s*$/);
+    if (!m) continue;
+    const [, testName, rawStatus] = m;
+    entries.push(makeEntry({
+      name: testName,
+      status: rawStatus,
+      flags: { skip: rawStatus === 'ignored' },
+      raw: line,
+      message: rawStatus === 'FAILED' ? (failureOutputs.get(testName) || 'cargo test failed') : '',
+    }));
+  }
+  return entries;
+}
+
+export function parseRSpecJson(input) {
+  const payload = typeof input === 'string' ? JSON.parse(input) : input;
+  const entries = [];
+  for (const ex of payload?.examples || []) {
+    const rawStatus = String(ex.status || '').toLowerCase();
+    const pendingMsg = String(ex.pending_message || '');
+    const isTodo = rawStatus === 'pending' && /\btodo\b|\bunimplemented\b/i.test(pendingMsg);
+    const flags = {
+      skip: rawStatus === 'pending' && !isTodo,
+      todo: isTodo,
+    };
+    entries.push(makeEntry({
+      name: ex.full_description || ex.description || '',
+      status: isTodo ? 'TODO' : rawStatus,
+      flags,
+      raw: ex,
+      message: ex.exception?.message || pendingMsg || '',
+      file: ex.file_path ?? null,
+    }));
+  }
+  return entries;
+}
+
 export function normalizeRunnerResults(input, { framework = 'auto' } = {}) {
   const kind = String(framework || 'auto').toLowerCase();
   if (kind === 'node' || kind === 'node-envelope' || kind === 'node-test') {
@@ -292,15 +396,24 @@ export function normalizeRunnerResults(input, { framework = 'auto' } = {}) {
   if (kind === 'jest' || kind === 'vitest') return parseJestVitestJson(input);
   if (kind === 'go') return parseGoTestJson(input);
   if (kind === 'pytest' || kind === 'phpunit' || kind === 'junit') return parseJUnitXml(input);
+  if (kind === 'trx' || kind === 'dotnet') return parseDotnetTrx(input);
+  if (kind === 'rust' || kind === 'cargo') return parseCargoTest(input);
+  if (kind === 'rspec' || kind === 'ruby') return parseRSpecJson(input);
 
   if (typeof input === 'string') {
     const trimmed = input.trim();
     if (!trimmed) return [];
-    if (trimmed.startsWith('<')) return parseJUnitXml(trimmed);
+    if (trimmed.startsWith('<')) {
+      if (/<UnitTestResult\b|<TestRun\b/i.test(trimmed)) return parseDotnetTrx(trimmed);
+      return parseJUnitXml(trimmed);
+    }
     try {
       return normalizeRunnerResults(JSON.parse(trimmed), { framework: 'auto' });
     } catch (err) {
       if (!/Unexpected|JSON/.test(err.message || '')) throw err;
+      if (/^test\s+\S+\s+\.\.\.\s+(?:ok|FAILED|ignored)/m.test(trimmed) || /"type"\s*:\s*"test"/.test(trimmed)) {
+        return parseCargoTest(trimmed);
+      }
       return parseGoTestJson(trimmed);
     }
   }
@@ -314,6 +427,7 @@ export function normalizeRunnerResults(input, { framework = 'auto' } = {}) {
     if (Array.isArray(input.results)) return normalizeNodeEnvelope(input);
     if (Array.isArray(input.suites)) return parsePlaywrightJson(input);
     if (Array.isArray(input.testResults)) return parseJestVitestJson(input);
+    if (Array.isArray(input.examples)) return parseRSpecJson(input);
   }
   throw new Error('Unsupported runner result format');
 }

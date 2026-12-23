@@ -88,6 +88,15 @@ jobs:
           grep -qF '# User Rules' AGENTS.md
           ! grep -qF '<!-- bluapi:start -->' AGENTS.md
 
+          # 6b. Vibe-coder presets: cursor + copilot sync & uninstall
+          "$INST" --scope project --agent cursor
+          "$INST" --scope project --agent copilot
+          grep -qF '`.cursor/skills/bluapi/SKILL.md`' AGENTS.md
+          grep -qF '`.github/skills/bluapi/SKILL.md`' .github/copilot-instructions.md
+          "$INST" --scope project --agent cursor --uninstall
+          "$INST" --scope project --agent copilot --uninstall
+          test ! -e .github/copilot-instructions.md
+
           # 7. Remote mode via local HTTP server & failed remote rollback
           python3 -m http.server 18923 --directory "$GITHUB_WORKSPACE" >/dev/null 2>&1 &
           SERVER_PID=$!
@@ -161,6 +170,19 @@ jobs:
             $agentsContent = [System.IO.File]::ReadAllText((Join-Path $WorkDir "AGENTS.md"))
             if ($agentsContent -notmatch [regex]::Escape('`.codex/skills/bluapi/SKILL.md`, `.opencode/skills/bluapi/SKILL.md`')) {
               throw "Expected both agents with single backticks and ', '"
+            }
+
+            # 4b. Vibe-coder presets: cursor + copilot sync & uninstall
+            & $Installer -Scope project -Agent cursor
+            & $Installer -Scope project -Agent copilot
+            $copilotText = [System.IO.File]::ReadAllText((Join-Path $WorkDir ".github\copilot-instructions.md"))
+            if ($copilotText -notmatch [regex]::Escape('`.github/skills/bluapi/SKILL.md`')) {
+              throw "Expected copilot-instructions.md sync"
+            }
+            & $Installer -Scope project -Agent cursor -Uninstall
+            & $Installer -Scope project -Agent copilot -Uninstall
+            if (Test-Path (Join-Path $WorkDir ".github\copilot-instructions.md")) {
+              throw "Expected installer-created copilot-instructions.md to be removed"
             }
 
             # 5. Remote mode via local HTTP server & failed remote rollback
@@ -465,3 +487,16 @@ jobs:
           grep -qF "**Overall Status:** PASS" "$RPT"
           grep -qF "**Endpoints Tested:** 6 (100%)" "$RPT"
           grep -qF "**Required Tests Passed:** 8/8" "$RPT"
+
+      - name: Run Python E2E fixture via render-report.mjs --generate
+        working-directory: tests/fixtures/python-sample
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 run_fixture.py || python run_fixture.py
+          INV="blu-result/bluapi/api-inventory.md"
+          RPT="blu-result/bluapi/reports/run test (1).md"
+          grep -qF "**Inventory Status:** \`Finalized\`" "$INV"
+          grep -qF "**Overall Status:** PASS" "$RPT"
+          grep -qF "**Endpoints Tested:** 4 (100%)" "$RPT"
+          grep -qF "**Required Tests Passed:** 5/5" "$RPT"

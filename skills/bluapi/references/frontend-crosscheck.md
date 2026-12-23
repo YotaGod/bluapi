@@ -9,7 +9,7 @@ Use this guide in **Stage 3 (UI Blind-Spot Cross-Check)** to compare frontend AP
 ## 1. Exclusions & Scan Targets
 
 - **Exclude:** `node_modules/`, `dist/`, `build/`, `.next/`, `vendor/`, and minified/generated bundles (`*.min.js`, `*.bundle.js`, `**/generated/**` unless inspecting typed OpenAPI client signatures).
-- **Scan:** `fetch(...)`, `axios.get/post/put/patch/delete(...)`, `axios({ method, url, data, params, headers })`, `ky.<method>(...)`, shared wrappers (`src/lib/api.*`, `src/services/**`), React Query (`useQuery`/`useMutation`), `useSWR`, Next.js Server Actions (`'use server'`), and GraphQL clients (`gql\`...\``).
+- **Scan:** `fetch(...)`, `axios.get/post/put/patch/delete(...)`, `axios({ method, url, data, params, headers })`, `ky.<method>(...)`, shared wrappers (`src/lib/api.*`, `src/services/**`), React Query (`useQuery`/`useMutation`), `useSWR`, Next.js Server Actions (`'use server'`), **tRPC clients** (`trpc.<router>.<proc>.useQuery/useMutation`, `createTRPCClient`), **Supabase clients** (`supabase.functions.invoke(...)`, `supabase.rpc(...)`, `supabase.from(...).select/insert/update/delete`), **Firebase** (`httpsCallable(...)`), **Vercel AI SDK** (`useChat({ api })`, `useCompletion`), and GraphQL clients (`gql\`...\``).
 
 ---
 
@@ -29,8 +29,8 @@ Use this guide in **Stage 3 (UI Blind-Spot Cross-Check)** to compare frontend AP
 | `MISSING_ENDPOINT` | Normalized path has no match in backend inventory | `High` |
 | `METHOD_MISMATCH` | Path matches backend, but HTTP method is not registered | `High` |
 | `PAYLOAD_MISMATCH` | Frontend omits backend-required body/query field or sends incompatible type/Content-Type | `High` |
-| `AUTH_MISMATCH` | Backend requires Bearer/API key/cookie+CSRF, but frontend omits or uses wrong scheme | `High` |
-| `ROLE_OWNERSHIP_RISK` | Trace caller component/page/hook context: flag if non-admin/non-owner UI calls role-restricted or ownership-checked route | `Medium` |
+| `AUTH_MISMATCH` | Backend/Edge Function/tRPC `protectedProcedure` requires Bearer/API key/cookie+CSRF, but frontend omits or uses wrong scheme | `High` |
+| `ROLE_OWNERSHIP_RISK` | Trace caller component/page/hook context: flag if non-admin/non-owner UI calls role-restricted route, or direct `supabase.from(...)` table lacks verified Postgres RLS policy | `Medium` |
 | `RESPONSE_SHAPE_MISMATCH` | Compare destructured/accessed properties in frontend (`res.data.items`) against backend response shape (`{ notes }`) | `Medium` |
 | `UNVERIFIED_CALL` | URL/method/payload is dynamically computed, behind proxy rewrite/gateway/BFF, or in minified/generated code | `Info` |
 

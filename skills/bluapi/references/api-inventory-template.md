@@ -17,7 +17,7 @@ blu-result/bluapi/api-inventory.md
    - `FAIL`: One or more executed cases failed.
    - `BLOCKED`: `0` cases executed for an in-scope endpoint during `full-run` (all tests `SKIP`/`TODO` or server/runner blocker prevented execution).
    - `unverified`: Not yet executed (`discovery-only` / `crosscheck-only` / `generate-only`).
-   - `N/A`: Excluded from requested scope or out-of-scope protocol (`gRPC`/`WebSocket`/`SOAP`/`tRPC`).
+   - `N/A`: Excluded from requested scope or out-of-scope protocol (`gRPC`/binary `WebSocket`/`SOAP`).
 3. **Coverage Metrics:**
    - **Endpoints Tested (%):** `(endpoints with >= 1 executed mapped T-xxx test / total endpoints in scope) * 100` (`PASS`/`FAIL` only; `SKIP`/`TODO` and suite/`describe` container events are not executed tests).
    - **Fully Verified Endpoints (%):** `(endpoints with Test Status == PASS / total endpoints in scope) * 100`.
@@ -35,7 +35,7 @@ blu-result/bluapi/api-inventory.md
 - **Execution Mode:** <discovery-only | crosscheck-only | generate-only | full-run>
 - **Inventory Status:** <Draft | Cross-Checked | Finalized>
 - **Scope:** <Full Backend | prefix/module scope>
-- **Framework:** <Express.js | NestJS | Next.js | FastAPI | Django | Laravel | Rails | Go | Spring | ASP.NET | GraphQL>
+- **Framework:** <Express.js | NestJS | Next.js | tRPC | Supabase | SvelteKit | Nuxt | FastAPI | Flask | Django | Laravel | Rails | Go | Rust | Spring | ASP.NET | GraphQL>
 - **Expected Base URL / Port:** <http://127.0.0.1:3000> (`<file:line>` or `"unverified"`)
 - **Start Command:** `<command>` (`<file:line>` or `"unverified"`)
 - **Required Environment Variables:** `<only env vars actually read in source>` (`<file:line>` or `"None"`)

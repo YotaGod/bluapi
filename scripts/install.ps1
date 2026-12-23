@@ -3,7 +3,7 @@ param(
     [ValidateSet("project", "global")]
     [string]$Scope = "global",
 
-    [ValidateSet("all", "codex", "claude", "antigravity", "opencode", "universal")]
+    [ValidateSet("all", "codex", "claude", "antigravity", "opencode", "cursor", "windsurf", "copilot", "cline", "universal")]
     [string]$Agent = "all",
 
     [string]$Target = "",
@@ -24,7 +24,7 @@ if ($Help) {
 bluapi installer (Windows PowerShell)
 
 Usage:
-  install.ps1 [-Scope <project|global>] [-Agent <all|codex|claude|antigravity|opencode|universal>] [-Target <dir>] [-DryRun] [-Upgrade] [-Uninstall] [-Help]
+  install.ps1 [-Scope <project|global>] [-Agent <all|codex|claude|antigravity|opencode|cursor|windsurf|copilot|cline|universal>] [-Target <dir>] [-DryRun] [-Upgrade] [-Uninstall] [-Help]
 
 Options:
   -Scope      Install into current project or user home (default: global)
@@ -76,6 +76,10 @@ if ($Target) {
     if ($Agent -eq "all" -or $Agent -eq "claude") { $Targets += ".claude\skills\bluapi" }
     if ($Agent -eq "all" -or $Agent -eq "antigravity") { $Targets += ".agent\skills\bluapi" }
     if ($Agent -eq "all" -or $Agent -eq "opencode") { $Targets += ".opencode\skills\bluapi" }
+    if ($Agent -eq "all" -or $Agent -eq "cursor") { $Targets += ".cursor\skills\bluapi" }
+    if ($Agent -eq "all" -or $Agent -eq "windsurf") { $Targets += ".windsurf\skills\bluapi" }
+    if ($Agent -eq "all" -or $Agent -eq "copilot") { $Targets += ".github\skills\bluapi" }
+    if ($Agent -eq "all" -or $Agent -eq "cline") { $Targets += ".cline\skills\bluapi" }
     if ($Agent -eq "all" -or $Agent -eq "universal") { $Targets += ".agents\skills\bluapi" }
 } else {
     $HomeDir = $env:USERPROFILE
@@ -83,6 +87,10 @@ if ($Target) {
     if ($Agent -eq "all" -or $Agent -eq "claude") { $Targets += (Join-Path $HomeDir ".claude\skills\bluapi") }
     if ($Agent -eq "all" -or $Agent -eq "antigravity") { $Targets += (Join-Path $HomeDir ".gemini\antigravity\skills\bluapi") }
     if ($Agent -eq "all" -or $Agent -eq "opencode") { $Targets += (Join-Path $HomeDir ".config\opencode\skills\bluapi") }
+    if ($Agent -eq "all" -or $Agent -eq "cursor") { $Targets += (Join-Path $HomeDir ".cursor\skills\bluapi") }
+    if ($Agent -eq "all" -or $Agent -eq "windsurf") { $Targets += (Join-Path $HomeDir ".codeium\windsurf\skills\bluapi") }
+    if ($Agent -eq "all" -or $Agent -eq "copilot") { $Targets += (Join-Path $HomeDir ".copilot\skills\bluapi") }
+    if ($Agent -eq "all" -or $Agent -eq "cline") { $Targets += (Join-Path $HomeDir ".cline\skills\bluapi") }
     if ($Agent -eq "all" -or $Agent -eq "universal") { $Targets += (Join-Path $HomeDir ".agents\skills\bluapi") }
 }
 
@@ -173,6 +181,10 @@ function Sync-BluapiInstructionFile {
             Write-PreservingEncoding -FilePath $AbsPath -Content ($Raw + $Sep + $Block + "`n")
         }
     } else {
+        $ParentDir = Split-Path -Parent $AbsPath
+        if ($ParentDir -and (-not (Test-Path $ParentDir))) {
+            New-Item -ItemType Directory -Path $ParentDir -Force | Out-Null
+        }
         Write-PreservingEncoding -FilePath $AbsPath -Content ($Block + "`n")
     }
     Write-Output "  [ok] synced $FilePath"
@@ -183,6 +195,9 @@ function Get-InstalledAgentsMdPath {
     if (Test-Path ".codex\skills\bluapi\SKILL.md") { $Items += '`.codex/skills/bluapi/SKILL.md`' }
     if (Test-Path ".agent\skills\bluapi\SKILL.md") { $Items += '`.agent/skills/bluapi/SKILL.md`' }
     if (Test-Path ".opencode\skills\bluapi\SKILL.md") { $Items += '`.opencode/skills/bluapi/SKILL.md`' }
+    if (Test-Path ".cursor\skills\bluapi\SKILL.md") { $Items += '`.cursor/skills/bluapi/SKILL.md`' }
+    if (Test-Path ".windsurf\skills\bluapi\SKILL.md") { $Items += '`.windsurf/skills/bluapi/SKILL.md`' }
+    if (Test-Path ".cline\skills\bluapi\SKILL.md") { $Items += '`.cline/skills/bluapi/SKILL.md`' }
     if (Test-Path ".agents\skills\bluapi\SKILL.md") { $Items += '`.agents/skills/bluapi/SKILL.md`' }
     return ($Items -join ", ")
 }
@@ -192,6 +207,28 @@ function Get-InstalledClaudeMdPath {
         return '`.claude/skills/bluapi/SKILL.md`'
     }
     return ""
+}
+
+function Get-InstalledCopilotMdPath {
+    if (Test-Path ".github\skills\bluapi\SKILL.md") {
+        return '`.github/skills/bluapi/SKILL.md`'
+    }
+    return ""
+}
+
+function Sync-AllProjectInstructionFiles {
+    $AgentsPaths = Get-InstalledAgentsMdPath
+    $ClaudePaths = Get-InstalledClaudeMdPath
+    $CopilotPaths = Get-InstalledCopilotMdPath
+    if ($AgentsPaths -or (Test-Path "AGENTS.md")) {
+        Sync-BluapiInstructionFile -FilePath "AGENTS.md" -PathsText $AgentsPaths
+    }
+    if ($ClaudePaths -or (Test-Path "CLAUDE.md")) {
+        Sync-BluapiInstructionFile -FilePath "CLAUDE.md" -PathsText $ClaudePaths
+    }
+    if ($CopilotPaths -or (Test-Path ".github\copilot-instructions.md")) {
+        Sync-BluapiInstructionFile -FilePath ".github\copilot-instructions.md" -PathsText $CopilotPaths
+    }
 }
 
 function Test-BluapiOwnedDir {
@@ -230,14 +267,7 @@ if ($Uninstall) {
     }
 
     if ($Scope -eq "project" -and (-not $Target)) {
-        $AgentsPaths = Get-InstalledAgentsMdPath
-        $ClaudePaths = Get-InstalledClaudeMdPath
-        if ($AgentsPaths -or (Test-Path "AGENTS.md")) {
-            Sync-BluapiInstructionFile -FilePath "AGENTS.md" -PathsText $AgentsPaths
-        }
-        if ($ClaudePaths -or (Test-Path "CLAUDE.md")) {
-            Sync-BluapiInstructionFile -FilePath "CLAUDE.md" -PathsText $ClaudePaths
-        }
+        Sync-AllProjectInstructionFiles
     }
 
     Write-Output "Done ($RepoUrl)."
@@ -328,14 +358,7 @@ foreach ($TargetDir in $Targets) {
 
 if ($Scope -eq "project" -and (-not $Target)) {
     Write-Output "Syncing project agent instruction files..."
-    $AgentsPaths = Get-InstalledAgentsMdPath
-    $ClaudePaths = Get-InstalledClaudeMdPath
-    if ($AgentsPaths -or (Test-Path "AGENTS.md")) {
-        Sync-BluapiInstructionFile -FilePath "AGENTS.md" -PathsText $AgentsPaths
-    }
-    if ($ClaudePaths -or (Test-Path "CLAUDE.md")) {
-        Sync-BluapiInstructionFile -FilePath "CLAUDE.md" -PathsText $ClaudePaths
-    }
+    Sync-AllProjectInstructionFiles
 }
 
 Write-Output "Done ($RepoUrl)."

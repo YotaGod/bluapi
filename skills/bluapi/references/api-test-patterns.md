@@ -24,11 +24,14 @@ Use these patterns in **Stage 4 (Test Planning & Generation)** and **Stage 5 (Li
 | Jest / Vitest JSON | `passed` | `failed` | `pending`, `skipped`, `disabled` | `todo` -> `TODO` |
 | pytest JUnit XML | passed testcase | `failure` / `error` | `skipped` | `pytest.xfail` -> `SKIP` (`xfail` flag); `pytest.xpass` -> `SKIP` (`xpass` flag); never `PASS` |
 | Go `go test -json` | `Action: pass` | `Action: fail` | `Action: skip` (`t.Skip`) | Parent tests containing subtests are containers and dropped |
-| PHPUnit JUnit XML | passed testcase | `failure` / `error` | `<skipped>` | `incomplete` -> `TODO` (`incomplete` flag); never `PASS` |
+| PHPUnit / Java JUnit XML | passed testcase | `failure` / `error` | `<skipped>` | `incomplete` -> `TODO` (`incomplete` flag); never `PASS` |
+| Rust `cargo test` | `ok` (`test: ok`) | `FAILED` (`test: failed`) | `ignored` | Captures `---- <name> stdout ----` error output |
+| .NET `dotnet test --logger trx` | `Passed` | `Failed` / `Timeout` / `Aborted` | `NotExecuted` | `Inconclusive` -> `TODO` (`todo` flag); never `PASS` |
+| Ruby `rspec --format json` | `passed` | `failed` | `pending` | Pending with `todo`/`unimplemented` -> `TODO`; never `PASS` |
 
-### Machine-Readable Reporter Commands
+### Machine-Readable Reporter Commands & One-Command CLI Pipeline
 
-| Framework | Reporter Command (write JSON/XML to `blu-result/` or a temp dir) |
+| Framework | Reporter Command (write JSON/XML/TRX to `blu-result/` or a temp dir) |
 |---|---|
 | Playwright | `npx playwright test tests/api --reporter=json > blu-result/playwright-results.json` (or `PLAYWRIGHT_JSON_OUTPUT_NAME=blu-result/playwright-results.json`) |
 | Vitest | `npx vitest run tests/api --reporter=json --outputFile=blu-result/vitest-results.json` |
@@ -37,6 +40,20 @@ Use these patterns in **Stage 4 (Test Planning & Generation)** and **Stage 5 (Li
 | pytest | `pytest tests/api -v --junitxml=blu-result/pytest-results.xml` |
 | Go | `go test -json ./tests/api/... > blu-result/go-results.jsonl` |
 | PHPUnit | `vendor/bin/phpunit --log-junit blu-result/phpunit-results.xml tests/Feature/ApiNotesTest.php` |
+| Rust `cargo test` | `cargo test --test '*_api*' -- --nocapture > blu-result/cargo-results.txt` (or libtest JSON) |
+| .NET `dotnet test` | `dotnet test --logger "trx;LogFileName=results.trx" --results-directory blu-result` |
+| Java / Kotlin JUnit 5 | `mvn test` (`target/surefire-reports/TEST-*.xml`) or `./gradlew test` (`build/test-results/test/TEST-*.xml`) |
+| Ruby RSpec | `bundle exec rspec spec/api --format json --out blu-result/rspec-results.json` |
+
+Any language can generate `blu-result/bluapi/api-inventory.md` + `run test (N+1).md` + validation in one step:
+
+```bash
+node "<installed-skill>/scripts/render-report.mjs" --generate \
+  --config bluapi-run.json \
+  --runner-output blu-result/results.xml \
+  --framework auto \
+  --out-dir blu-result/bluapi
+```
 
 ---
 
@@ -456,6 +473,50 @@ test.describe('GraphQL Notes API', () => {
     await api.dispose();
   });
 });
+```
+
+### Vibe-Coder & Multi-Language Patterns (`tRPC`, `Supabase`, `Rust`, `.NET`, `Java`, `Ruby`)
+
+- **tRPC (`@trpc/server`):** Assert `TRPCError` codes (`UNAUTHORIZED`, `BAD_REQUEST` on invalid Zod input, `FORBIDDEN` on IDOR):
+```ts
+test('T-001 POST /trpc/notes.delete -> 401 UNAUTHORIZED & 403 IDOR', async () => {
+  const unauth = await fetch(`${BASE_URL}/trpc/notes.delete`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: 'n1' }) });
+  expect(unauth.status).toBe(401);
+});
+```
+- **Supabase Edge Functions / RLS (`tests/api/supabase.api.test.mjs`):** Hit the local Supabase Edge Function (`http://127.0.0.1:54321/functions/v1/...`) and PostgREST (`/rest/v1/...`) with `anon` vs User A vs User B JWTs to prove RLS blocks cross-user access (`401`/`403`/empty filtered rows).
+- **Rust (`tests/notes_api.rs` — `cargo test`):**
+```rust
+#[tokio::test]
+async fn test_T_001_get_notes_requires_auth() {
+    let client = reqwest::Client::new();
+    let res = client.get("http://127.0.0.1:3000/api/notes").send().await.unwrap();
+    assert_eq!(res.status(), 401);
+}
+```
+- **C# / .NET (`T_001_GetNotes_Returns401`, `dotnet test --logger "trx;LogFileName=results.trx"`):**
+```csharp
+[Fact]
+public async Task T_001_GetNotes_Returns401WithoutToken() {
+    var res = await _client.GetAsync("/api/notes");
+    Assert.Equal(HttpStatusCode.Unauthorized, res.StatusCode);
+}
+```
+- **Java / Kotlin (`mvn test`, JUnit 5):**
+```java
+@Test
+void test_T_001_getNotes_returns401() throws Exception {
+    mockMvc.perform(get("/api/notes")).andExpect(status().isUnauthorized());
+}
+```
+- **Ruby (`rspec --format json`):**
+```ruby
+RSpec.describe 'Notes API' do
+  it 'T-001 GET /api/notes -> 401 unauthenticated' do
+    get '/api/notes'
+    expect(response).to have_http_status(:unauthorized)
+  end
+end
 ```
 
 ---

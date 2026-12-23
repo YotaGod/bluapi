@@ -27,24 +27,29 @@
 
 ## Requirements
 
+- **Node.js `>=20`:** Required by the agent helper scripts (`skills/bluapi/scripts/*.mjs`: preflight, runner normalization, secret redaction, report/inventory rendering, artifact validation). Generated test suites under `tests/api/` use each project's native language/runner and stay self-contained without Node.js dependencies.
 - **Linux / macOS:** `bash`, `curl`, `mktemp`
 - **Windows:** PowerShell 5.1+ or PowerShell 7+ (Note: `install.ps1` preserves UTF-8 BOM vs. UTF-8 no-BOM on `AGENTS.md`/`CLAUDE.md`; legacy non-UTF-8 encodings are not preserved).
-- **Target Project Test Runner (for `full-run`):** Playwright (`playwright.request.newContext()`), Vitest, Jest + `supertest`, `pytest` + `httpx`, PHPUnit/Pest, `go test`, or Node's built-in `node --test`.
+- **Target Project Test Runner (for `full-run`):** Playwright (`playwright.request.newContext()`), Vitest, Jest + `supertest`, `pytest` + `httpx`, PHPUnit/Pest, `go test`, Rust `cargo test`, .NET `dotnet test`, Java/Kotlin JUnit 5, Ruby `rspec`, or Node's built-in `node --test`.
 
 ---
 
-## Supported Agents
+## Supported Agents & Vibe-Coding Tools
 
-| Agent | Project Scope (`--scope project`) | Global Scope (`--scope global`) |
+| Agent / Tool | Project Scope (`--scope project`) | Global Scope (`--scope global`) |
 |---|---|---|
 | `codex` | `.codex/skills/bluapi` | `~/.codex/skills/bluapi` |
 | `claude` | `.claude/skills/bluapi` | `~/.claude/skills/bluapi` |
 | `antigravity` | `.agent/skills/bluapi` | `~/.gemini/antigravity/skills/bluapi` |
 | `opencode` | `.opencode/skills/bluapi` | `~/.config/opencode/skills/bluapi` |
-| `universal` | `.agents/skills/bluapi` | `~/.agents/skills/bluapi` |
+| `cursor` | `.cursor/skills/bluapi` | `~/.cursor/skills/bluapi` |
+| `windsurf` | `.windsurf/skills/bluapi` | `~/.codeium/windsurf/skills/bluapi` |
+| `copilot` | `.github/skills/bluapi` | `~/.copilot/skills/bluapi` |
+| `cline` | `.cline/skills/bluapi` | `~/.cline/skills/bluapi` |
+| `universal` (Roo Code, Amp, exported Bolt/Lovable/v0/Replit repos) | `.agents/skills/bluapi` | `~/.agents/skills/bluapi` |
 | Custom (`--target` / `-Target`) | `<dir>` | `<dir>` |
 
-When `--scope project` is used without `--target`, `AGENTS.md` and/or `CLAUDE.md` are synced dynamically to list only the agents currently installed (and stale `bluapi` blocks are removed even if no agents remain).
+When `--scope project` is used without `--target`, `AGENTS.md`, `CLAUDE.md`, and/or `.github/copilot-instructions.md` are synced dynamically to list only the agents currently installed (and stale `bluapi` blocks are removed even if no agents remain). Projects created in browser tools (**Lovable / Bolt.new / v0 / Replit**) should be exported or opened in a local workspace/IDE so the backend server and test runner can execute safely in Stages 5–6.
 
 ---
 
@@ -116,7 +121,7 @@ C:\path\to\bluapi\scripts\install.ps1 -Scope project -Agent all -Uninstall
 - `skills/bluapi/SKILL.md` & `skills/bluapi/references/`: Core 6-stage lifecycle, discovery rules, frontend cross-check, test patterns, and templates (with Target Safety Preflight, Regression Delta, and OpenAPI/GraphQL support).
 - `skills/bluapi/scripts/`: Zero-dependency Node.js ESM helpers (`redact.mjs`, `node-json-reporter.mjs`, `runner-results.mjs`, `aggregate-report.mjs`, `render-report.mjs`, `validate-artifacts.mjs`, `safety-preflight.mjs`) installed alongside the skill.
 - `scripts/install.sh` & `scripts/install.ps1`: Cross-platform atomic installers with ownership guard and `--uninstall`.
-- `tests/`: Static validator (`validate.py`), helper unit tests (`test-helpers.mjs`), scenarios, `express-sample`, and `graphql-openapi-sample` fixtures.
+- `tests/`: Static validator (`validate.py`), helper unit tests (`test-helpers.mjs`), scenarios, `express-sample`, `graphql-openapi-sample`, and `python-sample` fixtures.
 
 ---
 

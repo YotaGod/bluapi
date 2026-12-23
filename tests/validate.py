@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Static QA validation for bluapi v3.5.0 (frontmatter, references, scripts, templates, installers, modes, and fixtures)."""
+"""Static QA validation for bluapi v3.6.0 (frontmatter, references, scripts, templates, installers, modes, and fixtures)."""
 
 from pathlib import Path
 import re
@@ -273,6 +273,14 @@ def validate_fixture_inventory() -> list[str]:
     for req_gql in ("openapi.json", "src/server.mjs", "tests/api/graphql-openapi.api.test.mjs", "run-fixture.mjs"):
         if not (gql_dir / req_gql).exists():
             errors.append(f"Missing GraphQL/OpenAPI fixture file: {req_gql}")
+
+    py_dir = ROOT / "tests" / "fixtures" / "python-sample"
+    for req_py in ("server.py", "test_api.py", "bluapi-run.json", "run_fixture.py"):
+        if not (py_dir / req_py).exists():
+            errors.append(f"Missing Python fixture file: {req_py}")
+
+    if "generateArtifactsFromConfig" not in render_text:
+        errors.append("render-report.mjs missing generateArtifactsFromConfig CLI pipeline")
 
     agg_text = (SKILL_DIR / "scripts" / "aggregate-report.mjs").read_text(encoding="utf-8")
     for req_token in ("fullyVerified < endpoints.length", "normalizedUnmapped.length > 0", "All Tests Skipped", "No Required Tests Executed", "observedNote"):

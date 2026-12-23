@@ -2,6 +2,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { redactSecrets } from './redact.mjs';
+import { normalizeRunnerResults, indexRunnerResults } from './runner-results.mjs';
+import { aggregateReport, blockerReason } from './aggregate-report.mjs';
+import { checkTargetSafety } from './safety-preflight.mjs';
 import { validateArtifacts } from './validate-artifacts.mjs';
 
 export function formatTimestamp(d = new Date()) {
@@ -406,16 +409,253 @@ ${safeFence(rawRunnerOutput)}
 `;
 }
 
+export function generateArtifactsFromConfig(config, {
+  runnerRaw = '',
+  framework = 'auto',
+  outDir = 'blu-result/bluapi',
+  runnerExitCode = 0,
+  runnerError = null,
+} = {}) {
+  const mode = config.mode || 'full-run';
+  const endpoints = config.endpoints || [];
+  const uiMismatches = config.uiMismatches || [];
+  const testMeta = config.testMeta || {};
+  const requiredTestIds = Array.from(new Set([
+    ...endpoints.flatMap((e) => e.testIds || []),
+    ...uiMismatches.map((u) => u.testId).filter(Boolean),
+  ]));
+
+  fs.mkdirSync(outDir, { recursive: true });
+  const inventoryPath = path.join(outDir, 'api-inventory.md');
+
+  if (mode !== 'full-run') {
+    const invStatus = mode === 'discovery-only' ? 'Draft' : 'Cross-Checked';
+    const invText = renderInventory({
+      targetProject: config.targetProject || '.',
+      mode,
+      invStatus,
+      scope: config.scope || 'Full Backend',
+      framework: config.framework || framework,
+      expectedBaseUrl: config.expectedBaseUrl || config.baseUrl || '`http://127.0.0.1:8000`',
+      startCommand: config.startCommand || '`unverified`',
+      requiredEnvVars: config.requiredEnvVars || 'None',
+      codebaseMapUsed: config.codebaseMapUsed || '`manual scan`',
+      endpoints,
+      uiMismatches,
+      includeCrosscheck: mode !== 'discovery-only',
+      includeTestIds: mode === 'generate-only',
+      contractDetails: config.contractDetails || '## Endpoint Contract Details\n- See config/source citations.',
+      openApiDiffSection: config.openApiDiffSection,
+      graphqlSection: config.graphqlSection,
+      removedSection: config.removedSection,
+    });
+    fs.writeFileSync(inventoryPath, invText, 'utf-8');
+    return { mode, inventoryPath, reportPath: null, aggregate: null };
+  }
+
+  const baseUrl = config.baseUrl || 'http://127.0.0.1:8000';
+  const safetyPreflight = checkTargetSafety({
+    baseUrl,
+    cwd: config.cwd || process.cwd(),
+    allowRemote: Boolean(config.allowRemote),
+    allowProduction: Boolean(config.allowProduction),
+  });
+
+  let runnerFailed = Boolean(runnerError);
+  let blockerStage = runnerError ? 'Runner Failure' : 'None';
+  let blockerError = runnerError ? String(runnerError) : 'None';
+  let indexed = { mapped: [], unmapped: [] };
+
+  if (!safetyPreflight.allowed) {
+    runnerFailed = true;
+    blockerStage = 'Target Safety Preflight';
+    blockerError = safetyPreflight.reasons.join('; ');
+  } else if (!runnerFailed) {
+    try {
+      const normalized = normalizeRunnerResults(runnerRaw, { framework: framework || config.runnerFramework || 'auto' });
+      if (normalized.length === 0) {
+        runnerFailed = true;
+        blockerStage = 'No Tests Collected';
+        blockerError = 'Runner output contained 0 tests';
+      } else {
+        indexed = indexRunnerResults(normalized, { requiredTestIds });
+        if (runnerExitCode !== 0 && !indexed.mapped.some((r) => r.status === 'FAIL') && !indexed.unmapped.some((r) => r.status === 'FAIL')) {
+          runnerFailed = true;
+          blockerStage = 'Runner Failure';
+          blockerError = `Runner exited with status ${runnerExitCode} without test failures`;
+        }
+      }
+    } catch (err) {
+      runnerFailed = true;
+      blockerStage = 'Runner Failure';
+      blockerError = err?.message || String(err);
+    }
+  }
+
+  const aggregate = aggregateReport({
+    requiredTestIds,
+    mappedResults: indexed.mapped,
+    unmappedResults: indexed.unmapped,
+    endpoints,
+    uiMismatches,
+    runnerFailed,
+    blockerStage,
+    cleanupFailed: config.cleanupVerification === 'FAIL',
+  });
+
+  if (!runnerFailed && aggregate.blocked) {
+    blockerError = blockerReason(aggregate.stage);
+  }
+
+  const invText = renderInventory({
+    targetProject: config.targetProject || '.',
+    mode: 'full-run',
+    invStatus: 'Finalized',
+    scope: config.scope || 'Full Backend',
+    framework: config.framework || framework,
+    expectedBaseUrl: config.expectedBaseUrl || `\`${baseUrl}\``,
+    startCommand: config.startCommand || '`unverified`',
+    requiredEnvVars: config.requiredEnvVars || 'None',
+    codebaseMapUsed: config.codebaseMapUsed || '`manual scan`',
+    endpoints,
+    uiMismatches,
+    includeCrosscheck: true,
+    includeTestIds: true,
+    epStatuses: aggregate.epStatuses,
+    contractDetails: config.contractDetails || '## Endpoint Contract Details\n- Verified against source.',
+    openApiDiffSection: config.openApiDiffSection,
+    graphqlSection: config.graphqlSection,
+    removedSection: config.removedSection,
+  });
+  fs.writeFileSync(inventoryPath, invText, 'utf-8');
+
+  const reportDir = path.join(outDir, 'reports');
+  fs.mkdirSync(reportDir, { recursive: true });
+  const { runNum, previous, reportPath } = nextReportInfo(reportDir);
+  const previousReportText = previous ? fs.readFileSync(path.join(reportDir, previous.file), 'utf-8') : null;
+
+  const mappedById = new Map(indexed.mapped.map((r) => [r.id, r]));
+  const failureEntries = [];
+  for (const [tid, st] of aggregate.testResults) {
+    if (st !== 'FAIL') continue;
+    const entry = mappedById.get(tid);
+    const meta = testMeta[tid] || {};
+    failureEntries.push({
+      tid,
+      endpoint: meta.endpoint || 'See test matrix',
+      expected: entry?.expected ?? 'See runner output',
+      actual: entry?.actual ?? 'See runner output',
+      source: meta.source || 'unverified',
+      message: entry?.message || 'Test failed',
+    });
+  }
+
+  const delta = computeRegressionDelta({
+    previousReportText,
+    previousRunNum: previous?.num ?? null,
+    currentFailureIds: new Set(failureEntries.map((f) => f.tid)),
+    currentEndpointIds: new Set(endpoints.map((e) => e.id)),
+    currentTestIds: new Set(requiredTestIds),
+    currentUnmappedNames: new Set(aggregate.unmappedTests.map((u) => safeInline(u.name))),
+  });
+
+  const labelFor = (tid) => formatTestOutcomeLabel(tid, { overallStatus: aggregate.overallStatus, aggregate });
+  const cell = (ids, fallback = 'N/A') => (ids && ids.length ? ids.map(labelFor).join('/') : fallback);
+
+  const matrixRows = endpoints.map((ep) => {
+    const st = aggregate.epStatuses[ep.id] || 'unverified';
+    const notes = ep.label || (ep.testIds || []).map((t) => `\`${t}\``).join(', ');
+    const happy = ep.happyIds ? cell(ep.happyIds) : cell(ep.testIds);
+    const badReq = cell(ep.badRequestIds);
+    const unauth = cell(ep.unauthIds);
+    const forbidden = cell(ep.forbiddenIds);
+    const notFound = cell(ep.notFoundIds);
+    const other = ep.otherLabel || '—';
+    return `| \`${ep.id}\` | \`${ep.method}\` | \`${ep.path}\` | ${ep.auth} | ${happy} | ${badReq} | ${unauth} | ${forbidden} | ${notFound} | ${other} | \`${st}\` | ${notes} |`;
+  }).join('\n');
+
+  const uiRows = uiMismatches.map((u) => {
+    const outcome = labelFor(u.testId);
+    return `| \`${u.id}\` | \`${u.testId}\` | ${u.callSite} | \`${u.risk}\` | ${outcome === 'PASS' ? `PASS (Confirmed ${u.risk})` : outcome} |`;
+  }).join('\n');
+
+  const reportText = renderReport({
+    runNum,
+    targetProject: config.targetProject || '.',
+    scope: config.scope || 'Full Backend',
+    framework: config.framework || framework,
+    baseUrl,
+    testRunner: config.testRunner || framework,
+    newDependencies: config.newDependencies || 'None',
+    scriptLocation: config.scriptLocation || '`tests/api/`',
+    commandExecuted: aggregate.blocked && !runnerRaw ? 'Not executed' : (config.commandExecuted || `\`${framework}\``),
+    safetyPreflight,
+    endpoints,
+    requiredTestIds,
+    uiMismatches,
+    aggregate,
+    matrixRows,
+    uiRows,
+    failureDetails: buildFailureDetailsSection({ failureEntries, aggregate }),
+    flakyDetails: buildFlakyDetailsSection({ aggregate, mappedById }),
+    regressionDelta: delta,
+    openApiDiffSummary: config.openApiDiffSummary || 'Not present',
+    graphqlSummary: config.graphqlSummary || 'Not present',
+    cleanupVerification: aggregate.blocked ? 'Not executed' : (config.cleanupVerification || 'PASS'),
+    cleanedRecords: aggregate.blocked ? 'Not executed' : (config.cleanedRecords || 'Verified'),
+    uncleanedRecords: config.uncleanedRecords || 'None',
+    blockerStage: aggregate.stage,
+    blockerError,
+    rawRunnerOutput: runnerRaw || config.rawRunnerOutput || '',
+  });
+  fs.writeFileSync(reportPath, reportText, 'utf-8');
+
+  const errors = validateArtifacts({
+    inventoryText: invText,
+    reportText,
+    expected: {
+      totalEndpoints: endpoints.length,
+      totalRequired: requiredTestIds.length,
+      totalUiMismatches: uiMismatches.length,
+    },
+  });
+  if (errors.length) {
+    throw new Error(`Generated artifact validation failed:\n${errors.join('\n')}`);
+  }
+  return { mode, inventoryPath, reportPath, aggregate };
+}
+
 function main() {
   const args = process.argv.slice(2);
   if (args.includes('--help') || args.length === 0) {
-    console.log('Usage: node render-report.mjs --validate --inventory <path> --report <path>');
+    console.log([
+      'Usage:',
+      '  node render-report.mjs --validate --inventory <path> --report <path>',
+      '  node render-report.mjs --generate --config <run.json> [--runner-output <path>] [--framework <auto|node|playwright|jest|vitest|pytest|phpunit|go|trx|cargo|rspec>] [--runner-exit <code_int>] [--out-dir <blu-result/bluapi>]',
+    ].join('\n'));
     process.exit(0);
   }
   const getArg = (name) => {
     const idx = args.indexOf(name);
     return idx >= 0 ? args[idx + 1] : null;
   };
+  if (args.includes('--generate')) {
+    const configPath = getArg('--config');
+    if (!configPath) {
+      console.error('Missing --config <run.json>');
+      process.exit(2);
+    }
+    const config = JSON.parse(fs.readFileSync(configPath, 'utf-8'));
+    const runnerOutPath = getArg('--runner-output');
+    const runnerRaw = runnerOutPath && fs.existsSync(runnerOutPath) ? fs.readFileSync(runnerOutPath, 'utf-8') : '';
+    const framework = getArg('--framework') || config.runnerFramework || 'auto';
+    const outDir = getArg('--out-dir') || 'blu-result/bluapi';
+    const runnerExitCode = Number(getArg('--runner-exit') ?? 0);
+    const res = generateArtifactsFromConfig(config, { runnerRaw, framework, outDir, runnerExitCode });
+    console.log(`[OK] Generated ${res.inventoryPath}${res.reportPath ? ` and ${res.reportPath} (${res.aggregate.overallStatus})` : ''}`);
+    process.exit(0);
+  }
+
   const inv = getArg('--inventory');
   const rep = getArg('--report');
   if (!inv || !rep) {

@@ -5,6 +5,19 @@ All notable changes to `bluapi` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.6.0] - 2026-12-23
+
+### Added
+- **Universal Vibe-Coder Tool Presets (`scripts/install.sh`, `scripts/install.ps1`):** Added `--agent` / `-Agent` presets for `cursor` (`.cursor/skills/bluapi`), `windsurf` (`.windsurf/skills/bluapi`), `copilot` (`.github/skills/bluapi` + `.github/copilot-instructions.md` sync), and `cline` (`.cline/skills/bluapi`), with dynamic multi-agent `AGENTS.md` / `CLAUDE.md` / `.github/copilot-instructions.md` sync and clean uninstall.
+- **Multi-Language Test Runner Parsers (`skills/bluapi/scripts/runner-results.mjs`):**
+  - Added `.NET` TRX XML (`parseDotnetTrx`), `Rust` `cargo test` text + libtest JSON (`parseCargoTest`), and `Ruby` RSpec JSON (`parseRSpecJson`) normalizers, plus generalized `extractTestId()` for Rust (`tests::test_T_001_...`) and .NET/Java (`Namespace.T_001_...`).
+- **One-Command Report & Inventory Generator CLI (`skills/bluapi/scripts/render-report.mjs`):** Added `--generate --config <run.json> --runner-output <file> --framework <name>` pipeline that runs target safety preflight, normalizes any language's runner output, aggregates status/regression delta, renders `api-inventory.md` + `run test (N+1).md`, and runs `validateArtifacts()`.
+- **Python E2E Fixture (`tests/fixtures/python-sample/`):** Added a live Python HTTP server (`server.py`) and `unittest` JUnit XML runner (`test_api.py`, `run_fixture.py`) proving end-to-end non-Node backend verification via `render-report.mjs --generate`.
+
+### Changed
+- **Expanded Vibe-Coder & Language Discovery Rules (`SKILL.md`, `discovery-rules.md`, `frontend-crosscheck.md`, `api-test-patterns.md`):** Brought `tRPC` (`POST /trpc/*`), Next.js Server Actions (`'use server'`), Supabase Edge Functions & Postgres RLS migrations, Firebase/Convex, SvelteKit, Nuxt, Remix, Astro, SSE/AI streaming routes, Python Flask, Rust (`Axum`/`Actix-web`), Ruby (`Rails`/`RSpec`), Java/Kotlin (`Spring`/`Ktor`), and C#/.NET Minimal APIs into scope with runnable snippets and reporter commands.
+- **Requirements Clarity (`README.md`):** Documented Node.js `>=20` explicitly for the deterministic skill helpers alongside supported IDEs/tools (including exported Bolt/Lovable/v0/Replit projects).
+
 ## [3.5.0] - 2026-12-23
 
 ### Added

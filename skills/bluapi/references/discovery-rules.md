@@ -17,9 +17,9 @@ Use these rules during **Stage 1 (Discovery)** and **Stage 2 (Contract Verificat
 3. **Cross-Framework Parameter & Path Normalization:**
    - Normalize `:id` (Express/Rails/Gin), `[id]` (Next.js), `{id}` (FastAPI/Laravel/Chi/Spring/ASP.NET), and `<int:id>` (Django) when matching against frontend calls.
    - Note **trailing slash** strictness, **wildcard** routes (`*`, `[...slug]`), **nested routers** (`app.use('/api', v1Router)`), **conditional/feature-flag routes** (`if (env.ENABLE_X)`), **global error handlers** (`app.use((err, req, res, next) => ...)`), and **rate limiters** (`429`).
-4. **Out-of-Scope Protocols:**
-   - `bluapi` covers **REST (HTTP/JSON/multipart)** and **GraphQL**.
-   - **gRPC, WebSocket, SOAP, and tRPC** are out of scope; if detected, record them as `"out of scope (<protocol>)"` in the inventory without generating tests.
+4. **Supported vs. Out-of-Scope Protocols:**
+   - `bluapi` covers **REST (HTTP/JSON/multipart/SSE streaming)**, **GraphQL**, **tRPC** (HTTP `/trpc/*`), **Next.js Server Actions** (`'use server'`), and **BaaS HTTP/RPC/Edge Functions** (Supabase, Firebase Functions, Convex).
+   - **gRPC, pure binary WebSockets, and legacy SOAP** remain out of scope; if detected, record them as `"out of scope (<protocol>)"` in the inventory without generating tests.
 5. **OpenAPI / Swagger Cross-Verification:**
    - If `openapi.{json,yaml,yml}`, `swagger.{json,yaml,yml}`, or a framework spec route exists, parse it and cross-verify every operation, method, path, auth scheme, request field, and response status/shape against actual source (`file:line`).
    - Record each discrepancy in `## OpenAPI / Swagger Contract Diff` (spec-only, source-only, or mismatched entries) and include the contract diff in the report. Specs are evidence, not proof: source remains authoritative when they disagree, and differences must be reported, never hidden.
@@ -35,33 +35,39 @@ Use these rules during **Stage 1 (Discovery)** and **Stage 2 (Contract Verificat
 
 ## Supported Stacks
 
-### 1. Express.js / Fastify / Koa / Hono
+### 1. Express.js / Fastify / Koa / Hono / Bun Elysia
 - Entrypoints: `src/index.*`, `src/app.*`, `src/server.*`; Routes: `src/routes/**`, `routes/**`; Middleware/Validators: `src/middleware/**`, `src/validators/**`.
-- Trace `app.use('/prefix', router)`, `router.use(auth)`, Zod/Joi/`express-validator`, rate-limit middleware (`429`), and global error middleware (`500`).
+- Trace `app.use('/prefix', router)`, `router.use(auth)`, Zod/Joi/TypeBox/`express-validator`, rate-limit middleware (`429`), SSE streams (`text/event-stream` pre-stream validation & `401`/`429`), and global error middleware (`500`).
 
 ### 2. NestJS
 - Controllers: `src/**/*.controller.ts` (`@Controller('prefix')`, `@Get()`, `@Post()`, `@Patch()`, `@Delete()`).
 - Global prefix/versioning: `app.setGlobalPrefix('api')`, `app.enableVersioning(...)` in `main.ts`.
 - Auth & Validation: `@UseGuards(JwtAuthGuard, RolesGuard)`, `@Roles(...)`, `ValidationPipe` + `class-validator` DTOs (`@IsEmail()`, `@MinLength()`).
 
-### 3. Next.js API Routes
-- App Router: `app/api/**/route.{ts,js}` (`GET`, `POST`, `PUT`, `PATCH`, `DELETE`).
-- Pages Router: `pages/api/**/*.{ts,js}` (`req.method`).
-- Middleware: `middleware.{ts,js}` (`matcher`), `getServerSession` / `auth()` / `cookies()`.
+### 3. Next.js, SvelteKit, Nuxt, Remix, Astro & tRPC
+- **Next.js:** App Router `app/api/**/route.{ts,js}`, Pages Router `pages/api/**`, `middleware.{ts,js}` (`matcher`), and Server Actions (`'use server'` functions checking `auth()`/`cookies()` and Zod inputs).
+- **SvelteKit / Nuxt / Remix / Astro:** `src/routes/**/+server.{ts,js}`, `server/api/**`, `app/routes/**` (`loader`/`action`), `src/pages/api/**`.
+- **tRPC:** Trace `router({ ... })` procedures (`query`/`mutation`), `publicProcedure` vs `protectedProcedure` auth context, `.input(zodSchema)`, and `TRPCError` codes (`UNAUTHORIZED`, `FORBIDDEN`, `BAD_REQUEST`, `NOT_FOUND`, `CONFLICT`).
 
-### 4. FastAPI & Django / DRF (Python)
+### 4. Supabase, Firebase & Convex (Vibe-Coder BaaS)
+- **Supabase:** Trace `supabase/functions/<name>/index.ts` (`Deno.serve`, Bearer JWT checks, CORS, status codes), `supabase.rpc(...)`, and SQL migrations (`supabase/migrations/*.sql`) for **RLS (`ENABLE ROW LEVEL SECURITY`, `CREATE POLICY`)** ownership rules.
+- **Firebase / Convex:** Trace Cloud Functions (`onRequest`/`onCall`) and Convex `query`/`mutation`/`action` (`ctx.auth.getUserIdentity()`, `v.*` argument schemas).
+
+### 5. FastAPI, Flask & Django / DRF (Python)
 - **FastAPI:** `main.py`, `app/routers/**`, `app.include_router(..., prefix=...)`, `@router.<method>`, Pydantic `BaseModel` (`422` implicit), `Depends(get_current_user)`.
+- **Flask / Litestar:** `@app.route` / `@bp.get/post`, Marshmallow/Pydantic validation, `@login_required` / JWT decorators.
 - **Django / DRF:** `urls.py` (`path()`, `re_path()`, `DefaultRouter`), `views.py` / `viewsets.py` (`ModelViewSet`, `APIView`), `serializers.py`, `permission_classes` (`IsAuthenticated`, custom object permissions `has_object_permission`).
 
-### 5. Laravel & Ruby on Rails
+### 6. Laravel & Ruby on Rails / Sinatra
 - **Laravel:** `routes/api.php`, `bootstrap/app.php`, `Route::apiResource`, `FormRequest::rules()` (`422` implicit), `Policies` (`403`).
-- **Rails:** `config/routes.rb` (`resources`, `namespace :api`), `app/controllers/**` (`before_action :authenticate_user!`), strong params (`params.require(...).permit(...)`), Pundit/CanCanCan (`403`).
+- **Rails / Sinatra:** `config/routes.rb` (`resources`, `namespace :api`), `app/controllers/**` (`before_action :authenticate_user!`), strong params (`params.require(...).permit(...)`), Pundit/CanCanCan (`403`).
 
-### 6. Go, Spring Boot & ASP.NET Core
+### 7. Go, Rust, Java/Kotlin & C# / .NET
 - **Go (`net/http`, Gin, Echo, Chi, Fiber):** `mux.HandleFunc`, `r.Group`, struct tags (`binding:"required"`, `validate:"required"`).
-- **Spring Boot:** `@RestController`, `@RequestMapping`, `@GetMapping`/`@PostMapping`, `@Valid` DTOs, `@PreAuthorize` / Spring Security config.
-- **ASP.NET Core:** `[ApiController]`, `[Route("api/[controller]")]`, `[HttpGet]`/`[HttpPost]`, `[Authorize(Roles = ...)]`, DataAnnotations / FluentValidation.
+- **Rust (`Axum`, `Actix-web`, `Rocket`):** `Router::new().route(...)`, `#[get/post("/...")]`, `Json<T>` / `serde::Deserialize` / `validator`, auth extractors, `StatusCode` mappings.
+- **Java / Kotlin (`Spring Boot`, `Ktor`):** `@RestController`, `@RequestMapping`, `routing { get/post(...) }`, `@Valid` DTOs, `@PreAuthorize` / Spring Security config.
+- **C# / ASP.NET Core:** `[ApiController]`, `[Route("api/[controller]")]`, `[HttpGet]`/`[HttpPost]`, Minimal APIs (`app.MapGet`/`MapPost`/`MapGroup`), `[Authorize(Roles = ...)]` / `.RequireAuthorization()`, DataAnnotations / FluentValidation.
 
-### 7. Serverless & GraphQL
+### 8. Serverless & GraphQL
 - **Serverless (AWS Lambda / Vercel / Cloudflare Workers):** `serverless.yml` / `template.yaml` HTTP events, `functions/**`, `api/**`.
 - **GraphQL:** `**/*.graphql`, `**/*.gql`, `src/resolvers/**`; trace `POST /graphql`, every `Query`/`Mutation` operation as its own `EP-xxx`, input types, per-field auth/ownership, `extensions.code` errors, and introspection/SDL rules.

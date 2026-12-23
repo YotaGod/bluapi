@@ -1,0 +1,79 @@
+{
+  "targetProject": "tests/fixtures/python-sample",
+  "mode": "full-run",
+  "scope": "Full Backend",
+  "framework": "Python HTTP (FastAPI-style)",
+  "expectedBaseUrl": "`http://127.0.0.1:8000` (`server.py:92`)",
+  "startCommand": "`python server.py` (`server.py:93`)",
+  "requiredEnvVars": "`PORT` (`server.py:92`)",
+  "testRunner": "Python unittest -> JUnit XML",
+  "runnerFramework": "pytest",
+  "scriptLocation": "`test_api.py`",
+  "commandExecuted": "`python run_fixture.py` -> `node skills/bluapi/scripts/render-report.mjs --generate`",
+  "cleanupVerification": "PASS",
+  "cleanedRecords": "All created items deleted and confirmed 404",
+  "endpoints": [
+    {
+      "id": "EP-001",
+      "method": "POST",
+      "path": "/api/token",
+      "auth": "Public",
+      "ownership": "None",
+      "codes": "`200`, `401`",
+      "testIds": ["T-001"],
+      "label": "`T-001`",
+      "source": "`server.py:48`",
+      "happyIds": ["T-004"],
+      "unauthIds": ["T-001"]
+    },
+    {
+      "id": "EP-002",
+      "method": "GET",
+      "path": "/api/items",
+      "auth": "Bearer Token",
+      "ownership": "Filtered to `owner_id` (`server.py:44`)",
+      "codes": "`200`, `401`",
+      "testIds": ["T-002", "T-004"],
+      "label": "`T-002`, `T-004`",
+      "source": "`server.py:40`",
+      "happyIds": ["T-004"],
+      "unauthIds": ["T-002"]
+    },
+    {
+      "id": "EP-003",
+      "method": "POST",
+      "path": "/api/items",
+      "auth": "Bearer Token",
+      "ownership": "Bound to authenticated `user` (`server.py:67`)",
+      "codes": "`201`, `401`, `422`",
+      "testIds": ["T-003", "T-004"],
+      "label": "`T-003`, `T-004`",
+      "source": "`server.py:57`",
+      "happyIds": ["T-004"],
+      "badRequestIds": ["T-003"],
+      "unauthIds": ["T-002"]
+    },
+    {
+      "id": "EP-004",
+      "method": "DELETE",
+      "path": "/api/items/:id",
+      "auth": "Bearer Token",
+      "ownership": "Owner only (`server.py:81`)",
+      "codes": "`204`, `401`, `403`, `404`",
+      "testIds": ["T-005"],
+      "label": "`T-005`",
+      "source": "`server.py:72`",
+      "happyIds": ["T-005"],
+      "forbiddenIds": ["T-005"],
+      "notFoundIds": ["T-005"]
+    }
+  ],
+  "uiMismatches": [],
+  "testMeta": {
+    "T-001": { "endpoint": "POST /api/token", "source": "server.py:52" },
+    "T-002": { "endpoint": "GET /api/items", "source": "server.py:43" },
+    "T-003": { "endpoint": "POST /api/items", "source": "server.py:64" },
+    "T-004": { "endpoint": "POST /api/items", "source": "server.py:68" },
+    "T-005": { "endpoint": "DELETE /api/items/:id", "source": "server.py:82" }
+  }
+}

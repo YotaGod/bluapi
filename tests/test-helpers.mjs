@@ -17,6 +17,7 @@ import {
   renderReport,
   nextReportInfo,
   computeRegressionDelta,
+  generateArtifactsFromConfig,
 } from '../skills/bluapi/scripts/render-report.mjs';
 
 test('redactSecrets covers auth schemes, headers, JSON variants, URLs, and standalone token formats', () => {
@@ -433,9 +434,101 @@ test('render-report renders consistent inventory and report artifacts accepted b
   }
 });
 
-test('extractTestId supports T-xxx, test_T_xxx, and path-prefixed Go subtest names', () => {
+test('extractTestId supports T-xxx, test_T_xxx, Rust ::test_T_xxx, .NET/Java Namespace.T_xxx, and Go subtests', () => {
   assert.equal(extractTestId('T-001 EP-001 happy'), 'T-001');
   assert.equal(extractTestId('tests.api::test_T_002_skip'), 'T-002');
+  assert.equal(extractTestId('tests::test_T_201_unauth'), 'T-201');
+  assert.equal(extractTestId('NotesApi.Tests.T_301_Returns401'), 'T-301');
   assert.equal(extractTestId('TestNotes/T-141_list'), 'T-141');
   assert.equal(extractTestId('unmapped_probe'), null);
+});
+
+test('normalizeRunnerResults adapts .NET TRX, Rust cargo test (text & JSON), and Ruby RSpec JSON', () => {
+  const trx = `<TestRun><Results>
+    <UnitTestResult testName="Notes.Tests.T_201_Happy" outcome="Passed" />
+    <UnitTestResult testName="Notes.Tests.T_202_Skip" outcome="NotExecuted" />
+    <UnitTestResult testName="Notes.Tests.T_203_Inconclusive" outcome="Inconclusive" />
+    <UnitTestResult testName="Notes.Tests.T_204_Fail" outcome="Failed"><Output><ErrorInfo><Message>Expected 401</Message></ErrorInfo></Output></UnitTestResult>
+  </Results></TestRun>`;
+  const trxRes = Object.fromEntries(normalizeRunnerResults(trx).map((r) => [r.id, r]));
+  assert.equal(trxRes['T-201'].status, 'PASS');
+  assert.equal(trxRes['T-202'].status, 'SKIP');
+  assert.equal(trxRes['T-203'].status, 'TODO');
+  assert.equal(trxRes['T-204'].status, 'FAIL');
+  assert.match(trxRes['T-204'].message, /Expected 401/);
+
+  const cargoText = [
+    'running 3 tests',
+    'test api::test_T_301_ok ... ok',
+    'test api::test_T_302_ignored ... ignored',
+    'test api::test_T_303_fail ... FAILED',
+    '---- api::test_T_303_fail stdout ----',
+    'assertion left == right failed: 200 vs 401',
+    'test result: FAILED. 1 passed; 1 failed; 1 ignored',
+  ].join('\n');
+  const cargoRes = Object.fromEntries(normalizeRunnerResults(cargoText).map((r) => [r.id, r]));
+  assert.equal(cargoRes['T-301'].status, 'PASS');
+  assert.equal(cargoRes['T-302'].status, 'SKIP');
+  assert.equal(cargoRes['T-303'].status, 'FAIL');
+  assert.match(cargoRes['T-303'].message, /200 vs 401/);
+
+  const cargoJson = [
+    JSON.stringify({ type: 'test', event: 'ok', name: 'tests::test_T_311_ok' }),
+    JSON.stringify({ type: 'test', event: 'ignored', name: 'tests::test_T_312_skip' }),
+    JSON.stringify({ type: 'test', event: 'failed', name: 'tests::test_T_313_fail', stdout: 'status 500' }),
+  ].join('\n');
+  const cargoJsonRes = Object.fromEntries(normalizeRunnerResults(cargoJson, { framework: 'cargo' }).map((r) => [r.id, r]));
+  assert.equal(cargoJsonRes['T-311'].status, 'PASS');
+  assert.equal(cargoJsonRes['T-312'].status, 'SKIP');
+  assert.equal(cargoJsonRes['T-313'].status, 'FAIL');
+
+  const rspec = {
+    examples: [
+      { full_description: 'T-401 GET /notes returns 200', status: 'passed', file_path: 'spec/notes_spec.rb' },
+      { full_description: 'T-402 POST /notes pending todo', status: 'pending', pending_message: 'TODO implement rate limit', file_path: 'spec/notes_spec.rb' },
+      { full_description: 'T-403 DELETE /notes fails', status: 'failed', exception: { message: 'expected 403 got 200' }, file_path: 'spec/notes_spec.rb' },
+    ],
+  };
+  const rspecRes = Object.fromEntries(normalizeRunnerResults(rspec).map((r) => [r.id, r]));
+  assert.equal(rspecRes['T-401'].status, 'PASS');
+  assert.equal(rspecRes['T-402'].status, 'TODO');
+  assert.equal(rspecRes['T-403'].status, 'FAIL');
+});
+
+test('generateArtifactsFromConfig produces validated inventory & numbered report from any runner output and honors safety preflight', () => {
+  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bluapi-gen-'));
+  try {
+    const trx = `<TestRun><Results>
+      <UnitTestResult testName="Notes.Tests.T_001_GetNotes_200" outcome="Passed" />
+      <UnitTestResult testName="Notes.Tests.T_002_GetNotes_401" outcome="Passed" />
+    </Results></TestRun>`;
+    const config = {
+      targetProject: 'dotnet-notes',
+      framework: 'ASP.NET Core',
+      baseUrl: 'http://127.0.0.1:5000',
+      cwd: workDir,
+      endpoints: [
+        { id: 'EP-001', method: 'GET', path: '/api/notes', auth: 'Bearer JWT', ownership: 'Owner', codes: '`200`, `401`', testIds: ['T-001', 'T-002'], happyIds: ['T-001'], unauthIds: ['T-002'], source: '`Program.cs:10`' },
+      ],
+      testMeta: {
+        'T-001': { endpoint: 'GET /api/notes', source: 'Program.cs:10' },
+        'T-002': { endpoint: 'GET /api/notes', source: 'Program.cs:10' },
+      },
+    };
+    const outDir = path.join(workDir, 'blu-result', 'bluapi');
+    const passRes = generateArtifactsFromConfig(config, { runnerRaw: trx, framework: 'trx', outDir, runnerExitCode: 0 });
+    assert.equal(passRes.aggregate.overallStatus, 'PASS');
+    assert.ok(fs.existsSync(passRes.inventoryPath));
+    assert.ok(fs.existsSync(passRes.reportPath));
+
+    // Remote public URL without allowRemote must trigger Target Safety Preflight -> BLOCKED
+    const blockedRes = generateArtifactsFromConfig(
+      { ...config, baseUrl: 'https://prod.example.com' },
+      { runnerRaw: trx, framework: 'trx', outDir, runnerExitCode: 0 }
+    );
+    assert.equal(blockedRes.aggregate.overallStatus, 'BLOCKED');
+    assert.equal(blockedRes.aggregate.stage, 'Target Safety Preflight');
+  } finally {
+    fs.rmSync(workDir, { recursive: true, force: true });
+  }
 });
