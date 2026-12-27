@@ -546,3 +546,190 @@ end
 1. Check if the target port is already in use before spawning a server; if occupied by an unrelated process, fail cleanly and report `BLOCKED`.
 2. Start the server in the background, capture stdout/stderr to a temp log, and poll a verified health/root endpoint with a timeout (e.g. 15–30s).
 3. Track the server PID; after tests finish (even on failure), terminate the server and its child processes (`kill -TERM -$PGID` on Linux/macOS; `taskkill /PID <pid> /T /F` on Windows).
+
+---
+
+## 9. Multi-Step Integration Workflows & Intra-Service Chains
+
+Test end-to-end API state transitions and intra-service data propagation across multiple endpoints (e.g., `Register -> Login -> Create Parent -> Create Child / Trigger Webhook -> Query List -> Patch -> Delete -> Confirm 404`) with guaranteed `finally` cleanup:
+
+```js
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+const BASE_URL = process.env.API_BASE_URL || 'http://127.0.0.1:3000';
+
+test('T-090 EP-004 Integration Workflow: Create -> Read -> Update -> Delete -> Verify 404', async () => {
+  const suffix = `${Date.now()}_${Math.random().toString(16).slice(2, 8)}`;
+  let token = '';
+  let noteId = '';
+
+  try {
+    // 1. Register & Login
+    const creds = { email: `wf_${suffix}@example.com`, password: 'StrongPassword123!' };
+    const reg = await fetch(`${BASE_URL}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(creds),
+      signal: AbortSignal.timeout(5000),
+    });
+    assert.equal(reg.status, 201);
+
+    const login = await fetch(`${BASE_URL}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(creds),
+      signal: AbortSignal.timeout(5000),
+    });
+    assert.equal(login.status, 200);
+    token = (await login.json()).token;
+    assert.ok(token);
+
+    // 2. Create -> Read -> Update
+    const created = await fetch(`${BASE_URL}/api/notes`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ title: `Workflow ${suffix}` }),
+      signal: AbortSignal.timeout(5000),
+    });
+    assert.equal(created.status, 201);
+    const createdBody = await created.json();
+    noteId = createdBody.id;
+
+    const fetched = await fetch(`${BASE_URL}/api/notes/${noteId}`, {
+      headers: { Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(5000),
+    });
+    assert.equal(fetched.status, 200);
+    assert.equal((await fetched.json()).title, `Workflow ${suffix}`);
+  } finally {
+    if (noteId && token) {
+      await fetch(`${BASE_URL}/api/notes/${noteId}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(5000),
+      });
+      const gone = await fetch(`${BASE_URL}/api/notes/${noteId}`, {
+        headers: { Authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(5000),
+      });
+      assert.equal(gone.status, 404);
+    }
+  }
+});
+```
+
+---
+
+## 10. OWASP API Security Probes
+
+Include security probes tailored to the verified contract. Every probe MUST assert that the server rejects or safely ignores the attack (`< 500`, no stack trace, no sensitive data leaked):
+
+1. **Injection Probes (SQLi / NoSQLi / XSS / Path Traversal):**
+   - Payloads: `"' OR '1'='1"`, `{"$ne": null}`, `"<script>alert(1)</script>"`, `"../../etc/passwd"`.
+   - Assert status is `400`/`404`/`422` (or safely escaped `200`/`201` if stored as plain text), **never `500`**, and response body never contains SQL syntax errors, stack traces, or `/etc/passwd` contents.
+2. **Mass Assignment / Privilege Escalation:**
+   - Send `role: "admin"`, `isAdmin: true`, `userId: "other-user"` on registration/profile/resource creation.
+   - Assert the privileged field is either rejected (`400`/`403`/`422`) or ignored in the persisted response.
+3. **JWT Tampering (`alg: none` & Bad Signature):**
+   - Forge an unsigned header `eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.<payload>.` and assert `401 Unauthorized`.
+4. **Security Headers & CORS Check:**
+   - Assert `X-Content-Type-Options: nosniff` (when configured) and verify `Origin: https://evil.example.com` does not receive a wildcard/reflected `Access-Control-Allow-Origin` combined with `Access-Control-Allow-Credentials: true`.
+
+```js
+test('T-091 EP-004 Security Probes: Injection, Mass Assignment & JWT alg=none', async () => {
+  // JWT alg=none probe
+  const fakePayload = Buffer.from(JSON.stringify({ sub: 'admin', role: 'admin' })).toString('base64url');
+  const algNoneToken = `eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.${fakePayload}.`;
+  const jwtRes = await fetch(`${BASE_URL}/api/notes`, {
+    headers: { Authorization: `Bearer ${algNoneToken}` },
+    signal: AbortSignal.timeout(5000),
+  });
+  assert.equal(jwtRes.status, 401);
+
+  // SQLi / NoSQLi / Path Traversal must never trigger 500 or leak stack traces
+  for (const probe of ["' OR '1'='1", '../../etc/passwd', '<script>alert(1)</script>']) {
+    const res = await fetch(`${BASE_URL}/api/notes/${encodeURIComponent(probe)}`, {
+      headers: { Authorization: `Bearer ${process.env.TEST_TOKEN_A || 'invalid'}` },
+      signal: AbortSignal.timeout(5000),
+    });
+    assert.ok(res.status < 500, `Unexpected 5xx on probe ${probe}: ${res.status}`);
+    const text = await res.text();
+    assert.doesNotMatch(text, /(SQLITE_ERROR|syntax error at or near|stacktrace|at Object\.)/i);
+  }
+});
+```
+
+---
+
+## 11. Deterministic Fuzz Testing (Crash / `500` Detection)
+
+Use a seeded mutation generator (deterministic across runs) to inject unexpected types, oversized strings, null bytes (`\u0000`), unicode edge cases, and deeply nested JSON. Any unhandled `500` or leaked stack trace fails the test:
+
+```js
+function seededMutants() {
+  return [
+    null,
+    '',
+    ' ',
+    '\u0000\u0007\u001b',
+    'A'.repeat(16384),
+    '🔥𐍈\u202eRTL',
+    -1,
+    0,
+    Number.MAX_SAFE_INTEGER,
+    1e308,
+    true,
+    [],
+    { nested: { deep: { array: [1, { x: null }] } } },
+  ];
+}
+
+test('T-092 EP-004 Deterministic Fuzz: no 500 crashes on unexpected field mutations', async () => {
+  for (const mutant of seededMutants()) {
+    const res = await fetch(`${BASE_URL}/api/notes`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${process.env.TEST_TOKEN_A || 'invalid'}`,
+      },
+      body: JSON.stringify({ title: mutant, extra: mutant }),
+      signal: AbortSignal.timeout(5000),
+    });
+    assert.ok(res.status < 500, `Server crashed (${res.status}) on mutant: ${JSON.stringify(mutant)?.slice(0, 80)}`);
+  }
+});
+```
+
+---
+
+## 12. Load & Stress Testing (`load-test` / `stress-test` Opt-In Modes)
+
+Only execute Load or Stress benchmarks when the user explicitly requests `load-test` or `stress-test`, and **only after Stage 5 Target Safety Preflight passes**.
+
+- **Preferred External Runner (`k6` when installed):**
+  ```js
+  // tests/api/load.k6.js
+  import http from 'k6/http';
+  import { check } from 'k6';
+
+  export const options = {
+    stages: [
+      { duration: '10s', target: 20 },  // load ramp-up
+      { duration: '20s', target: 50 },  // stress peak
+      { duration: '10s', target: 0 },
+    ],
+    thresholds: {
+      http_req_failed: ['rate<0.01'],
+      http_req_duration: ['p(95)<500'],
+    },
+  };
+
+  export default function () {
+    const res = http.get(`${__ENV.API_BASE_URL || 'http://127.0.0.1:3000'}/api/health`);
+    check(res, { 'status is 200': (r) => r.status === 200 });
+  }
+  ```
+- **Zero-Dependency Built-In Node Worker Pool Fallback (when `k6`/`autocannon` is absent):**
+  Spawn `vus` concurrent `async` workers for `durationSec` seconds, collect per-request latencies (`p50`, `p95`, `p99`), compute `rps` and `errorRatePct`, and pass the summary object as `performance` in `bluapi-run.json` for `render-report.mjs --generate`.
+

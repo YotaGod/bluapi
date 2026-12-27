@@ -27,13 +27,14 @@ flowchart LR
 | `discovery-only` | Stages 1–2 + draft `blu-result/bluapi/api-inventory.md` | Never started/run |
 | `crosscheck-only` | Stages 1–3 + cross-checked `blu-result/bluapi/api-inventory.md` | Never started/run |
 | `generate-only` | Stages 1–4 + repeatable test scripts in `tests/api/` | Never started/run |
-| `full-run` | Stages 1–6 (live server + tests + finalized inventory + `run test (X).md`) | Executed locally/staging |
+| `full-run` | Stages 1–6 (Smoke, Functional, Integration, Security, Fuzz, Regression + `run test (X).md`) | Executed locally/staging |
+| `load-test` / `stress-test` | Opt-in Stages 1–2 + Safety Preflight + Load/Stress Runner (`k6` / worker pool) + Report | Executed locally/staging only |
 
 ---
 
 ## Relationship to `blupaw` (One-Way Handoff)
 
-- **`bluapi` (API/HTTP/GraphQL layer):** Backend contract discovery, static frontend API call cross-check, direct API test generation & execution, and API reports. Does **not** drive browsers, inspect DOM selectors, or capture UI screenshots.
+- **`bluapi` (API/HTTP/GraphQL layer):** Backend contract discovery, static frontend API call cross-check, Smoke, Functional, Multi-Step Integration, Regression, OWASP API Security probes, Deterministic Fuzzing, and opt-in Load/Stress benchmarking. Does **not** drive browsers, inspect DOM selectors, or capture UI screenshots.
 - **`blupaw` (UI E2E layer):** Browser/desktop/mobile UI journeys, selectors, and screenshots. Does **not** write direct API test suites.
 - **Handoff:** Run `bluapi` first; `blupaw` can read `blu-result/bluapi/api-inventory.md` before running UI E2E flows.
 

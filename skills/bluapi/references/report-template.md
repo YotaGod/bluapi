@@ -114,6 +114,22 @@ blu-result/bluapi/reports/run test (X).md
 - **OpenAPI / Swagger Diff:** <Not present | spec path + match/mismatch summary>
 - **GraphQL Operations:** <Not present | per-operation auth/ownership/extensions.code/introspection-SDL summary>
 
+## Security & Fuzzing Summary (when applicable)
+- **Security Probes Executed:** <count | Not executed>
+- **Security Findings:** <count | None>
+- **Fuzz Cases Executed:** <count | Not executed>
+- **Unhandled 5xx / Crashes Detected:** <count | 0>
+
+## Load / Stress Performance Metrics (when applicable)
+- **Performance Mode:** <load-test | stress-test | Not executed>
+- **Tool / Runner:** <k6 | autocannon | built-in worker pool | Not executed>
+- **Virtual Users / Concurrency:** <count | N/A>
+- **Duration (s):** <seconds | N/A>
+- **Total Requests / RPS:** <count | rps>
+- **Latency (p50 / p95 / p99 ms):** <p50 / p95 / p99>
+- **Error Rate (%):** <pct%>
+- **Thresholds Passed:** <PASS | FAIL | Not executed>
+
 ## Data Cleanup Status
 - **Cleanup Verification:** <PASS | FAIL | Not executed>
 - **Cleaned Records:** <summary or "Not executed">

@@ -220,6 +220,10 @@ export function validateArtifacts({ inventoryText, reportText, expected = {} } =
     errors.push(`Target Safety Preflight is BLOCKED but Overall Status is ${overall}`);
   }
 
+  const perfThresholds = metricLine(reportText, 'Thresholds Passed');
+  const fuzzCrashesLine = metricLine(reportText, 'Unhandled 5xx / Crashes Detected');
+  const fuzzCrashes = fuzzCrashesLine !== null ? Number(fuzzCrashesLine.match(/^(\d+)/)?.[1] ?? 0) : 0;
+
   if (overall === 'PASS') {
     if (failed !== 0 || unmappedFailed !== 0) errors.push('Overall PASS requires Failed=0 and Unmapped Tests Failed=0');
     if (skipped !== 0 || unmappedSkipped !== 0) errors.push('Overall PASS requires 0 skipped/TODO tests');
@@ -235,6 +239,8 @@ export function validateArtifacts({ inventoryText, reportText, expected = {} } =
     }
     if (cleanupVerification !== 'PASS') errors.push(`Overall PASS requires Cleanup Verification: PASS (found ${cleanupVerification})`);
     if (flaky !== null && flaky > 0) errors.push('Overall PASS cannot have flaky/retried tests');
+    if (perfThresholds === 'FAIL') errors.push('Overall PASS cannot have Thresholds Passed: FAIL');
+    if (fuzzCrashes > 0) errors.push(`Overall PASS cannot have Unhandled 5xx / Crashes Detected > 0 (found ${fuzzCrashes})`);
     for (const ep of inventoryEndpoints.values()) {
       if (ep.status !== 'PASS') errors.push(`Overall PASS requires all inventory endpoints PASS (found ${ep.id}=${ep.status})`);
     }
@@ -246,12 +252,12 @@ export function validateArtifacts({ inventoryText, reportText, expected = {} } =
     if (endpointsTested?.count !== 0 || fullyVerified?.count !== 0) errors.push('Overall BLOCKED requires 0 endpoints tested/verified');
     if (uiVerified?.count !== 0) errors.push('Overall BLOCKED requires 0 UI mismatches verified');
   } else if (overall === 'FAIL') {
-    if ((failed ?? 0) === 0 && (unmappedFailed ?? 0) === 0) {
-      errors.push('Overall FAIL requires at least one failed test');
+    if ((failed ?? 0) === 0 && (unmappedFailed ?? 0) === 0 && perfThresholds !== 'FAIL' && fuzzCrashes === 0) {
+      errors.push('Overall FAIL requires at least one failed test, performance threshold failure, or fuzz crash');
     }
   } else if (overall === 'partial') {
-    if ((failed ?? 0) > 0 || (unmappedFailed ?? 0) > 0) {
-      errors.push('Overall partial cannot have failed tests (use FAIL)');
+    if ((failed ?? 0) > 0 || (unmappedFailed ?? 0) > 0 || perfThresholds === 'FAIL' || fuzzCrashes > 0) {
+      errors.push('Overall partial cannot have failed tests, performance threshold failures, or fuzz crashes (use FAIL)');
     }
   }
 

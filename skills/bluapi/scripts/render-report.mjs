@@ -304,6 +304,8 @@ export function renderReport({
   regressionDelta,
   openApiDiffSummary = 'Not present',
   graphqlSummary = 'Not present',
+  securityFuzz = null,
+  performance = null,
   cleanupVerification,
   cleanedRecords,
   uncleanedRecords = 'None',
@@ -393,7 +395,23 @@ ${flakyDetails}
 ## OpenAPI / GraphQL Contract Verification (when applicable)
 - **OpenAPI / Swagger Diff:** ${openApiDiffSummary}
 - **GraphQL Operations:** ${graphqlSummary}
-
+${securityFuzz ? `
+## Security & Fuzzing Summary (when applicable)
+- **Security Probes Executed:** ${securityFuzz.securityProbesRun ?? 0}
+- **Security Findings:** ${securityFuzz.securityFindings ?? 'None'}
+- **Fuzz Cases Executed:** ${securityFuzz.fuzzCasesRun ?? 0}
+- **Unhandled 5xx / Crashes Detected:** ${securityFuzz.fuzzCrashes500 ?? 0}
+` : ''}${performance ? `
+## Load / Stress Performance Metrics (when applicable)
+- **Performance Mode:** ${performance.mode || 'load-test'}
+- **Tool / Runner:** ${performance.tool || 'built-in worker pool'}
+- **Virtual Users / Concurrency:** ${performance.vus ?? 'N/A'}
+- **Duration (s):** ${performance.durationSec ?? 'N/A'}
+- **Total Requests / RPS:** ${performance.totalRequests ?? 0} | ${performance.rps ?? 0} req/s
+- **Latency (p50 / p95 / p99 ms):** ${performance.p50Ms ?? 'N/A'} / ${performance.p95Ms ?? 'N/A'} / ${performance.p99Ms ?? 'N/A'}
+- **Error Rate (%):** ${performance.errorRatePct ?? 0}%
+- **Thresholds Passed:** ${performance.thresholdsPassed === false ? 'FAIL' : 'PASS'}
+` : ''}
 ## Data Cleanup Status
 - **Cleanup Verification:** ${cleanupVerification}
 - **Cleaned Records:** ${cleanedRecords}
@@ -501,6 +519,8 @@ export function generateArtifactsFromConfig(config, {
     runnerFailed,
     blockerStage,
     cleanupFailed: config.cleanupVerification === 'FAIL',
+    performance: config.performance || null,
+    securityFuzz: config.securityFuzz || null,
   });
 
   if (!runnerFailed && aggregate.blocked) {
@@ -601,6 +621,8 @@ export function generateArtifactsFromConfig(config, {
     regressionDelta: delta,
     openApiDiffSummary: config.openApiDiffSummary || 'Not present',
     graphqlSummary: config.graphqlSummary || 'Not present',
+    securityFuzz: config.securityFuzz || null,
+    performance: config.performance || null,
     cleanupVerification: aggregate.blocked ? 'Not executed' : (config.cleanupVerification || 'PASS'),
     cleanedRecords: aggregate.blocked ? 'Not executed' : (config.cleanedRecords || 'Verified'),
     uncleanedRecords: config.uncleanedRecords || 'None',

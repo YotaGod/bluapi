@@ -245,6 +245,12 @@ def validate_artifacts(inv_text: str, rep_text: str) -> list[str]:
     overall = re.search(r"^- \*\*Overall Status:\*\* (.+)$", rep_text, re.M)
     if not overall or not (overall.group(1).strip() in ("PASS", "FAIL", "partial") or overall.group(1).strip().startswith("BLOCKED")):
         errors.append("Report missing or invalid Overall Status")
+    elif overall.group(1).strip() == "PASS":
+        if re.search(r"^- \*\*Thresholds Passed:\*\* FAIL$", rep_text, re.M):
+            errors.append("Overall PASS cannot have Thresholds Passed: FAIL")
+        fuzz_m = re.search(r"^- \*\*Unhandled 5xx / Crashes Detected:\*\* (\d+)", rep_text, re.M)
+        if fuzz_m and int(fuzz_m.group(1)) > 0:
+            errors.append("Overall PASS cannot have Unhandled 5xx / Crashes Detected > 0")
     return errors
 
 
@@ -317,6 +323,11 @@ def main() -> int:
         ui_mismatches = cfg.get("uiMismatches", [])
         required = sorted({tid for ep in endpoints for tid in ep.get("testIds", [])} | {u["testId"] for u in ui_mismatches if u.get("testId")})
 
+        perf = cfg.get("performance")
+        sec_fuzz = cfg.get("securityFuzz")
+        perf_failed = bool(perf and perf.get("thresholdsPassed") is False)
+        fuzz_crashed = bool(sec_fuzz and int(sec_fuzz.get("fuzzCrashes500", 0) or 0) > 0)
+
         blocked = (not preflight["allowed"]) or len(results) == 0 or (args.runner_exit != 0 and not any(r["status"] == "FAIL" for r in results))
         req_passed = sum(1 for tid in required if by_id.get(tid, {}).get("status") == "PASS") if not blocked else 0
         req_failed = sum(1 for tid in required if by_id.get(tid, {}).get("status") == "FAIL") if not blocked else 0
@@ -325,7 +336,7 @@ def main() -> int:
             overall = "BLOCKED"
         elif req_passed == 0 and req_failed == 0 and skipped > 0:
             overall = "BLOCKED (All Tests Skipped)"
-        elif req_failed > 0:
+        elif req_failed > 0 or perf_failed or fuzz_crashed:
             overall = "FAIL"
         elif req_passed < len(required) or skipped > 0:
             overall = "partial"

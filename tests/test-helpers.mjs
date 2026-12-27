@@ -564,3 +564,51 @@ test('normalizeRunnerResults adapts dart test JSON and mcp_server responds to in
   assert.match(mcpRes.stdout, /bluapi-mcp/);
   assert.match(mcpRes.stdout, /bluapi_generate_report/);
 });
+
+test('aggregateReport, renderReport, and validateArtifacts enforce Security/Fuzz 5xx and Load/Stress threshold failures', () => {
+  const endpoints = [{ id: 'EP-001', method: 'GET', path: '/api/health', auth: 'Public', ownership: 'None', codes: '`200`', testIds: ['T-001'], source: '`app.js:1`' }];
+  const mappedResults = [{ id: 'T-001', status: 'PASS', flags: {} }];
+
+  const perfFailAgg = aggregateReport({
+    requiredTestIds: ['T-001'],
+    mappedResults,
+    endpoints,
+    performance: { mode: 'load-test', vus: 20, durationSec: 10, totalRequests: 2000, rps: 200, p50Ms: 12, p95Ms: 650, p99Ms: 980, errorRatePct: 0, thresholdsPassed: false },
+  });
+  assert.equal(perfFailAgg.overallStatus, 'FAIL');
+  assert.equal(perfFailAgg.perfThresholdFailed, true);
+
+  const fuzzFailAgg = aggregateReport({
+    requiredTestIds: ['T-001'],
+    mappedResults,
+    endpoints,
+    securityFuzz: { securityProbesRun: 12, securityFindings: 'None', fuzzCasesRun: 40, fuzzCrashes500: 2 },
+  });
+  assert.equal(fuzzFailAgg.overallStatus, 'FAIL');
+  assert.equal(fuzzFailAgg.fuzzCrashDetected, true);
+
+  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bluapi-perf-'));
+  try {
+    const outDir = path.join(workDir, 'blu-result');
+    const trx = `<?xml version="1.0" encoding="utf-8"?><TestRun><Results><UnitTestResult testName="T_001_Health" outcome="Passed" /></Results></TestRun>`;
+    const res = generateArtifactsFromConfig({
+      targetProject: 'perf-sample',
+      framework: 'ASP.NET',
+      baseUrl: 'http://127.0.0.1:5000',
+      cwd: workDir,
+      endpoints,
+      performance: { mode: 'stress-test', tool: 'k6', vus: 50, durationSec: 20, totalRequests: 5000, rps: 250, p50Ms: 15, p95Ms: 720, p99Ms: 1100, errorRatePct: 1.5, thresholdsPassed: false },
+      securityFuzz: { securityProbesRun: 10, securityFindings: 'None', fuzzCasesRun: 25, fuzzCrashes500: 0 },
+    }, { runnerRaw: trx, framework: 'trx', outDir, runnerExitCode: 0 });
+    assert.equal(res.aggregate.overallStatus, 'FAIL');
+    const inv = fs.readFileSync(res.inventoryPath, 'utf8');
+    const rep = fs.readFileSync(res.reportPath, 'utf8');
+    assert.deepEqual(validateArtifacts({ inventoryText: inv, reportText: rep }), []);
+    assert.match(rep, /## Security & Fuzzing Summary/);
+    assert.match(rep, /## Load \/ Stress Performance Metrics/);
+    assert.match(rep, /Thresholds Passed:\*\* FAIL/);
+  } finally {
+    fs.rmSync(workDir, { recursive: true, force: true });
+  }
+});
+

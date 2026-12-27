@@ -44,6 +44,8 @@ export function aggregateReport({
   runnerFailed = false,
   blockerStage = 'None',
   cleanupFailed = false,
+  performance = null,
+  securityFuzz = null,
 } = {}) {
   const required = Array.from(new Set(requiredTestIds));
   let requiredPassed = 0;
@@ -178,10 +180,13 @@ export function aggregateReport({
   const skippedCount = requiredSkipped + unmappedSkipped;
   const totalFailedCount = requiredFailed + unmappedFailed;
 
+  const perfThresholdFailed = Boolean(performance && performance.thresholdsPassed === false);
+  const fuzzCrashDetected = Boolean(securityFuzz && Number(securityFuzz.fuzzCrashes500 || 0) > 0);
+
   let overallStatus;
   if (blocked) {
     overallStatus = 'BLOCKED';
-  } else if (totalFailedCount > 0 || epVals.includes('FAIL')) {
+  } else if (totalFailedCount > 0 || epVals.includes('FAIL') || perfThresholdFailed || fuzzCrashDetected) {
     overallStatus = 'FAIL';
   } else if (
     epVals.includes('partial') ||
@@ -223,6 +228,8 @@ export function aggregateReport({
     flakyCount,
     flakyTestIds,
     cleanupFailed,
+    perfThresholdFailed,
+    fuzzCrashDetected,
     testResults,
     todoTestIds,
     incompleteTestIds,
