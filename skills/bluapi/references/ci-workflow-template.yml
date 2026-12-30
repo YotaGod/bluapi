@@ -1,0 +1,39 @@
+# GitHub Actions CI Template for bluapi (API Contract & Security Tests)
+# Copy to .github/workflows/bluapi-tests.yml only when the user requests CI/CD integration.
+
+name: bluapi API Tests
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+jobs:
+  api-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run bluapi API test suite
+        env:
+          NODE_ENV: test
+        run: npm test -- tests/api
+
+      - name: Upload bluapi reports on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bluapi-reports
+          path: blu-result/bluapi/
+          if-no-files-found: ignore

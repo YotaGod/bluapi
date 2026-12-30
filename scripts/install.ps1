@@ -54,6 +54,7 @@ $Files = @(
     "references/api-inventory-template.md",
     "references/api-test-patterns.md",
     "references/report-template.md",
+    "references/ci-workflow-template.yml",
     "references/zero-cli-prompt.md",
     "scripts/README.md",
     "scripts/redact.mjs",

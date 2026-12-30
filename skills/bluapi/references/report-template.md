@@ -81,20 +81,30 @@ blu-result/bluapi/reports/run test (X).md
 
 ## Per-Endpoint Results Matrix
 
-| ID | Method | Path | Auth | Happy | 400/422 | 401 | 403 | 404 | Other | Status | Notes |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| `EP-001` | `POST` | `/api/auth/register` | Public | PASS | PASS | N/A | N/A | N/A | `409: PASS` | `PASS` | `T-001..T-003` |
-| `EP-005` | `DELETE` | `/api/notes/:id` | Bearer | PASS | N/A | PASS | PASS | PASS | — | `PASS` | `T-013..T-016` |
+| ID | Method | Path | Auth | Happy | 400/422 | 401 | 403 | 404 | Other | Status | Severity | Notes |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| `EP-001` | `POST` | `/api/auth/register` | Public | PASS | PASS | N/A | N/A | N/A | `409: PASS` | `PASS` | — | `T-001..T-003` |
+| `EP-005` | `DELETE` | `/api/notes/:id` | Bearer | PASS | N/A | PASS | PASS | PASS | — | `PASS` | — | `T-013..T-016` |
 
 ## UI Blind-Spot Mismatch Results (`UI-xxx -> T-xxx`)
 
-| Mismatch ID | Mapped Test ID | Frontend Call Site | Expected Risk | Direct API Test Outcome |
-|---|---|---|---|---|
-| `UI-001` | `T-012` | `frontend/apiClient.js:13` | `404` | `PASS` (Confirmed `404 Not Found`) |
+| Mismatch ID | Mapped Test ID | Frontend Call Site | Expected Risk | Severity | Direct API Test Outcome |
+|---|---|---|---|---|---|
+| `UI-001` | `T-012` | `frontend/apiClient.js:13` | `404` | `Medium` | `PASS` (Confirmed `404 Not Found`) |
 
 ## Failure & Error Details
 
-- None (or list each failing case with `Endpoint`, `Expected`, `Actual`, `Source Reference`, and redacted error output). Include missing/non-executed required tests with `SKIP (explicit skip; not executed; prevents PASS)`, `SKIP (TODO; not executed; prevents PASS)`, `SKIP (xfail; ...)`, `SKIP (xpass; ...)`, `SKIP (incomplete; ...)`, or `unverified (missing from runner output; prevents PASS)`.
+| Finding ID | Endpoint / Test | Severity | Expected | Actual | Source Reference |
+|---|---|---|---|---|---|
+| `API-01` | `<EP-xxx / T-xxx>` | `<Critical \| High \| Medium \| Low>` | `<expected>` | `<actual>` | `<file:line>` |
+
+- *(Write `None` when 0 failures/skipped.)* Include missing/non-executed required tests with `SKIP (explicit skip; not executed; prevents PASS)`, `SKIP (TODO; not executed; prevents PASS)`, `SKIP (xfail; ...)`, `SKIP (xpass; ...)`, `SKIP (incomplete; ...)`, or `unverified (missing from runner output; prevents PASS)`.
+
+### Severity Guide
+- **`Critical`**: Auth/ownership bypass (`401`/`403` missing), data corruption/crash, or secret exposure.
+- **`High`**: Core endpoint failure (`500` on valid input), broken primary contract, or missing critical validation.
+- **`Medium`**: Minor contract mismatch, non-critical status code discrepancy, or UI blind-spot edge case.
+- **`Low`**: Cosmetic response metadata, minor warning, or non-blocking documentation drift.
 
 ## Flaky Tests
 
